@@ -51,12 +51,12 @@ export const setTransportPref = (v: TransportPref) => localStorage.setItem('cube
 const PROBE_KEY = 'cubemoor.tprobe';
 let probeP: Promise<boolean> | null = null;
 export function directOk(): Promise<boolean> {
-  try { const c = JSON.parse(localStorage.getItem(PROBE_KEY) || 'null'); if (c && Date.now() - c.at < 10 * 60_000) return Promise.resolve(!!c.ok); } catch { /* */ }
+  try { const c = JSON.parse(localStorage.getItem(PROBE_KEY) || 'null'); if (c && Date.now() - c.at < (c.ok ? 10 * 60_000 : 2 * 60_000)) return Promise.resolve(!!c.ok); // a failed probe is rechecked sooner: one slow check must not keep you on the slow relay } catch { /* */ }
   if (probeP) return probeP;
   const base = apiBases().find((b) => b !== location.origin);
   if (!base) return Promise.resolve(false);
   probeP = (async () => {
-    const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 3500);
+    const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 5000);
     let ok = false;
     try {
       const r = await fetch(`${base}/api/probe?kb=48&r=${Math.random().toString(36).slice(2)}`, { cache: 'no-store', signal: ctl.signal });
@@ -361,7 +361,7 @@ export class OnlineSession {
           sessionStorage.removeItem('cubemoor.reloaded');
           clearInterval(this.pgT);
           const pg = () => { if (this.ws === ws) this.send({ t: 'pg', c: 0 }); else if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'pg', c: Math.round(performance.now()) })); };
-          pg(); this.pgT = window.setInterval(pg, relay && !this.mini ? 15000 : 5000);
+          pg(); setTimeout(pg, 800); this.pgT = window.setInterval(pg, relay && !this.mini ? 15000 : 3000);
         }
         if (m.t === 'ready' && !settled) { document.addEventListener('visibilitychange', this.onVis); this.onVis(); }
         if (m.t === 'ready' && !settled) { settled = true; clearTimeout(to); this.ready = true; clearInterval(this.pingT); if (!relay) this.pingT = window.setInterval(() => { if (ws.readyState === 1) ws.send('ping'); }, 20000); resolve(); return; }
@@ -418,9 +418,12 @@ export class OnlineSession {
       case 'pg': {
         const rtt = performance.now() - Number(m.c);
         if (!(Number.isFinite(rtt) && rtt >= 0 && rtt < 30000)) break;
-        this.pgS.push(rtt); if (this.pgS.length > 5) this.pgS.shift();
+        if (document.hidden) break; // a background tab answers late: that is not the connection
+        this.pgS.push(rtt); if (this.pgS.length > 7) this.pgS.shift();
         const srt = [...this.pgS].sort((a, b) => a - b);
-        this.ping = srt[srt.length >> 1];
+        // the median ignores single spikes (a frame hitch, a chunk being built); smoothing stops the number from jumping
+        const med = srt[srt.length >> 1];
+        this.ping = this.ping < 0 || this.pgS.length < 3 ? med : this.ping * 0.6 + med * 0.4;
         // a direct connection that is this slow is usually throttled: use the relay through the site next time
         if (this.transport === 'ws' && this.pgS.length >= 5 && srt[0] > 900) directBad();
         break;
@@ -472,20 +475,21 @@ export class OnlineSession {
   private outDue = 0;
   private send(payload: unknown) {
     if (this.dead || this.ws.readyState !== 1) return;
-    const m = payload as Record<string, unknown>;
+    let m = payload as Record<string, unknown>;
+    if (m.t === 'pg') m = { ...m, c: Math.round(performance.now()) }; // stamped when queued: the shown ping includes our own send delay
     if (m.t === 'join' || m.t === 'mp' || m.t === 'vc') { this.flushOut(); this.ws.send(JSON.stringify(m)); return; }
     // only the newest position / ping / mob snapshot / equipment matters
     const k = m.t === 'p' || m.t === 'pg' ? String(m.t) : m.t === 'x' && !m.to && (m.k === 'ms' || m.k === 'eq') ? 'x' + m.k : '';
     const i = k ? this.outQ.findIndex((q) => q.k === k) : -1;
     if (i >= 0) this.outQ[i].m = m; else this.outQ.push({ k, m });
-    const wait = this.ws instanceof WebSocket || this.ws instanceof AppwriteSocket ? 300 : !this.eco ? 500 : k ? 700 : 350;
+    const wait = this.ws instanceof WebSocket ? (k === 'p' ? 40 : 60) : this.ws instanceof AppwriteSocket ? 300 : !this.eco ? 500 : k ? 700 : 350;
     const due = performance.now() + wait;
     if (!this.outT || due < this.outDue - 30) { clearTimeout(this.outT); this.outDue = due; this.outT = window.setTimeout(() => this.flushOut(), wait); }
   }
   private flushOut() {
     clearTimeout(this.outT); this.outT = 0;
     if (!this.outQ.length || this.dead || this.ws.readyState !== 1) { this.outQ = []; return; }
-    const list = this.outQ.map((q) => (q.k === 'pg' ? { ...q.m, c: Math.round(performance.now()) } : q.m));
+    const list = this.outQ.map((q) => q.m);
     this.outQ = [];
     // split so one frame stays well under the server's message size limit
     let part: Record<string, unknown>[] = [], size = 0;
@@ -560,7 +564,8 @@ export class OnlineSession {
     // 1.1.1: fewer packets (Cloudflare request limit): alone on the server - every 3 s, nobody within 80 blocks - ~1 s,
     // somebody close - 5 a second (bundled with everything else)
     const eco = this.eco;
-    const gap = this.players.size <= 1 ? (eco ? 6 : 3) : this.nearDist(p.x, p.z) > 80 ? (eco ? 2.5 : 1.2) : eco ? 0.5 : 0.3;
+    const fast = this.ws instanceof WebSocket; // direct socket: send positions 10 times a second
+    const gap = this.players.size <= 1 ? (eco ? 6 : 3) : this.nearDist(p.x, p.z) > 80 ? (eco ? 2.5 : 1.2) : eco ? 0.5 : fast ? 0.1 : 0.3;
     if (this.tPos >= gap) {
       this.tPos = 0;
       const sig = `${p.x.toFixed(2)},${p.y.toFixed(2)},${p.z.toFixed(2)},${p.yaw.toFixed(2)},${p.pitch.toFixed(2)},${+p.sneak},${+!!p.dead},${+!!p.creative}`;
