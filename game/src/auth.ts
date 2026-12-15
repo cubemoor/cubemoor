@@ -2,7 +2,7 @@
 import { apiBases } from './online';
 import { awEnabled, account, databases, DB, ID, awErr, nickDocId, Permission, Role } from './aw';
 
-export interface Account { token: string; nick: string; email: string; google: boolean }
+export interface Account { token: string; nick: string; email: string; google: boolean; admin?: boolean }
 const KEY = 'cubemoor.auth';
 
 export function getAccount(): Account | null {
@@ -44,7 +44,7 @@ async function call(op: string, body: unknown = {}, token?: string): Promise<any
 
 // ---- 1.4.0: Appwrite accounts (GitHub Pages build): e-mail + nickname + password, the session lives in Appwrite
 const NICK_OK = /^[A-Za-z0-9_\u0400-\u04FF]{3,16}$/;
-const accOf = (u: any): Account => ({ token: String(u.$id), nick: String(u.name || ''), email: String(u.email || ''), google: false });
+const accOf = (u: any): Account => ({ token: String(u.$id), nick: String(u.name || ''), email: String(u.email || ''), google: false, admin: Array.isArray(u.labels) && u.labels.includes('admin') });
 /** an account needs an e-mail in Appwrite, the player only has a nickname: the e-mail is made from the nickname (nothing is ever sent to it) */
 async function pseudoEmail(nick: string): Promise<string> {
   const h = await crypto.subtle.digest('SHA-1', new TextEncoder().encode('cubemoor:' + nick.trim().toLowerCase()));

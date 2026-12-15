@@ -40,3 +40,17 @@ export async function nickDocId(nick: string): Promise<string> {
   const h = await crypto.subtle.digest('SHA-1', data);
   return 'n' + [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 34);
 }
+
+/** site-wide switches set by the owner (collection "settings", readable by everybody, also by visitors without an account) */
+export interface SiteSettings { newyear: 'on' | 'off' | '' }
+const toSettings = (d: any): SiteSettings => ({ newyear: d?.newyear === 'on' ? 'on' : d?.newyear === 'off' ? 'off' : '' });
+export async function awSettings(): Promise<SiteSettings | null> {
+  try { return toSettings(await databases.getDocument(DB, 'settings', 'main')); } catch { return null; }
+}
+/** live changes: returns the function that stops listening */
+export function awWatchSettings(cb: (s: SiteSettings) => void): () => void {
+  try {
+    const stop = client.subscribe([`databases.${DB}.collections.settings.documents`], (r: any) => { const p = r?.payload; if (p && String(p.$id) === 'main') cb(toSettings(p)); });
+    return stop as unknown as () => void;
+  } catch { return () => { /* */ }; }
+}

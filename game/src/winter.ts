@@ -9,6 +9,7 @@ const key='cubemoor.winter.1';
 let enabled=false;
 try {enabled=localStorage.getItem(key)==='1'}catch{}
 export const winterOn=()=>enabled;
+let applyExt:((on:boolean,animate:boolean)=>void)|null=null;
 export function mountWinter(){
   const button=document.getElementById('ny-switch')!, veil=document.getElementById('ny-veil')!;
   function sync(){
@@ -21,19 +22,28 @@ export function mountWinter(){
     winterMusic(enabled);
   }
   sync();onLanguageChange(sync);
-  button.onclick=()=>{
+  const flip=(target:boolean,animate:boolean)=>{
+    if(target===enabled)return;
+    if(!animate){enabled=target;try{localStorage.setItem(key,enabled?'1':'0')}catch{}sync();if(enabled)sfx('sleigh');return}
     if(!veil.hidden)return;
     const ru=getLang()==='ru';
     veil.querySelector('strong')!.textContent=enabled?(ru?'Возвращаем рассвет…':'Restoring dawn…'):(ru?'Загружаем зиму…':'Loading winter…');
     // Request playback within the user gesture (mobile Safari).
-    winterMusic(!enabled);
+    winterMusic(target);
     veil.hidden=false;document.getElementById('title')!.inert=true;
     setTimeout(()=>{
-      enabled=!enabled;try{localStorage.setItem(key,enabled?'1':'0')}catch{}
+      enabled=target;try{localStorage.setItem(key,enabled?'1':'0')}catch{}
       sync();if(enabled)sfx('sleigh');
     },390);
     setTimeout(()=>{veil.hidden=true;document.getElementById('title')!.inert=false},1910);
   };
+  button.onclick=()=>flip(!enabled,true);
+  applyExt=flip;
+}
+/** 1.7.0: the owner switches the New Year mode for everybody (see aw.ts settings); animate = with the "loading winter" curtain (title screen only) */
+export function setWinter(on:boolean,animate:boolean){
+  if(applyExt)applyExt(on,animate);
+  else{enabled=on;try{localStorage.setItem(key,on?'1':'0')}catch{}}
 }
 
 // Single draw per hat, vertex colours survive the mob lighting pass.

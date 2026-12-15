@@ -1,4 +1,4 @@
-// Developer badge (1.0.4): a small pixel icon left of the nickname of the developer account.
+// Developer badge (1.0.4, check mark since 1.7.0): a gold seal with a check mark left of the nickname of the official developer account.
 // Only the server can grant it: it checks the session token of the account that owns the nickname
 // (and the API confirms the nick is the developer's), so nobody can copy it.
 const devs = new Set<string>();
@@ -14,24 +14,24 @@ export const onDevChange = (f: () => void) => subs.add(f);
 
 /** the badge itself: hand-made 10x10 pixel art in Minecraft style - a little command block with a ">_" prompt */
 const PIX = [
-  'kkkkkkkkkk',
-  'kOOOOOOOdk',
-  'kOssssssdk',
-  'kOsgssssdk',
-  'kOssgsssdk',
-  'kOsgssssdk',
-  'kOssssssdk',
-  'kOssgggsdk',
-  'kddddddddk',
-  'kkkkkkkkkk',
+  '..kkkkkk..',
+  '.kGGGGGGk.',
+  'kGGGGGGWGk',
+  'kGGGGGWWGk',
+  'kGWGGWWGGk',
+  'kGWWWWGGGk',
+  'kGGWWGGGGk',
+  '.kGGGGGGk.',
+  '..kkkkkk..',
+  '..........',
 ];
-const PAL: Record<string, string> = { k: '#24140a', O: '#f0b04c', d: '#9a5a1e', s: '#4a2c14', g: '#f4f1e6' };
+const PAL: Record<string, string> = { k: '#5a3a00', G: '#f5b82e', W: '#ffffff' };
 /** draws the badge at (x, y); s = size in px (best a multiple of 10) */
 export function drawDevBadge(g: CanvasRenderingContext2D, x: number, y: number, s: number) {
   const p = s / 10;
   for (let r = 0; r < 10; r++) for (let c = 0; c < 10; c++) {
-    // orange frame: light on top / left, dark on bottom / right, like a Minecraft block
-    g.fillStyle = PAL[PIX[r][c]];
+    const ch = PIX[r][c]; if (ch === '.') continue;
+    g.fillStyle = PAL[ch];
     g.fillRect(Math.round(x + c * p), Math.round(y + r * p), Math.ceil(p), Math.ceil(p));
   }
 }

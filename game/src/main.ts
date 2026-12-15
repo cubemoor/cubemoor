@@ -1,7 +1,7 @@
 import { cameraItem } from './grip';
 import './compat';
 import { buildPlaza, essFx, essText, type Pos as EssPos } from './ess';
-import { WinterScene, winterOn, mountWinter } from './winter';
+import { WinterScene, winterOn, mountWinter, setWinter } from './winter';
 import { initCommunity } from './community';
 import { initSeason, onQuestResult } from './season';
 import { joinBanner, showJoinBanner } from './joinfx';
@@ -44,7 +44,7 @@ import { hasCustomSkin } from './skins';
 import { initMenuCard, refreshMenuCard } from './menucard';
 import { initLite, liteRefresh, noteFps } from './lite';
 import { openAuthPopup } from './authui';
-import { awEnabled } from './aw';
+import { awEnabled, awSettings, awWatchSettings, type SiteSettings } from './aw';
 import { perf } from './perf';
 import { drawFace, hasOwnSkin, myTexture, mySkinOpts, onSkinChange, setSkinOption, skinState, uploadSkin, useSkin } from './skins';
 import { CharView } from './charview';
@@ -4718,6 +4718,7 @@ void boot().catch(err=>{dawnStep(0);console.error(err);});
 // ------------------------------------------------------------------ accounts (register / log in / nickname)
 function syncNickLines() {
   const n = accountNick() || '?';
+  { const acc = getAccount(); if (awEnabled() && acc) markDev(acc.nick, !!acc.admin); } // the badge of the official developer account
   const dev = isDevNick(n);
   document.querySelectorAll('.my-nick').forEach((e) => { e.textContent = n; e.classList.toggle('dev', dev); e.prepend(...creatorEls(n, (c) => t('cr.' + c), 16)); if (isModNick(n)) e.prepend(modBadgeEl(t('mod.badge'), 16)); if (dev) e.prepend(devBadgeEl(t('dev.badge'), 16)); });
 }
@@ -4789,7 +4790,14 @@ $('au-form').addEventListener('submit', (e) => { e.preventDefault(); void authSu
 $('au-eye').onclick = () => { const p = $<HTMLInputElement>('au-pass'); const sh = p.type === 'password'; p.type = sh ? 'text' : 'password'; $('au-eye').textContent = t(sh ? 'auth.hide' : 'auth.show'); };
 $('au-gbtn').onclick = () => { if (sbGoogle && authCfg) { authStatus(t('auth.wait')); sbGoogleGo(authCfg); } else if (!gReady) authStatus(t('auth.err.google_off'), 'err'); };
 $('au-skip').onclick = () => show('title');
+/** 1.7.0: the owner can switch New Year for everybody (chat command): visitors get it when the site opens, players live */
+function applySite(s: SiteSettings) {
+  const forced = localStorage.getItem('cubemoor.winter.srv') === '1';
+  if (s.newyear === 'on') { localStorage.setItem('cubemoor.winter.srv', '1'); setWinter(true, mode === 'title'); }
+  else if (s.newyear === 'off' && forced) { localStorage.removeItem('cubemoor.winter.srv'); setWinter(false, mode === 'title'); }
+}
 function bootAuth() {
+  if (awEnabled()) { void awSettings().then((s) => { if (s) applySite(s); }); awWatchSettings(applySite); }
   // 1.1.3: no registration — go straight to the classic menu
   syncNickLines(); syncAccount();
   show('title');

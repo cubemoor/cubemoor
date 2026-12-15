@@ -48,6 +48,10 @@ const COLS = [
   // 1.5.0: only accounts with the label "admin" can write here (Appwrite console -> Auth -> Users -> your user -> Labels -> add "admin")
   { id: 'modes', name: 'Game modes', docSec: false, perms: [...adminOnly],                         // creative mode is given by an admin; everybody else plays survival
     attrs: [['str', 'mode', 16], ['str', 'by', 32]] },
+  { id: 'staff', name: 'Staff', docSec: false, perms: [...adminOnly],                              // the official developer / staff accounts (they get the check mark)
+    attrs: [['str', 'nick', 32]] },
+  { id: 'settings', name: 'Settings', docSec: false, perms: [Permission.read(any), Permission.create(admin), Permission.update(admin), Permission.delete(admin)], // site-wide switches, readable by every visitor
+    attrs: [['str', 'newyear', 8]] },
   { id: 'bans', name: 'Bans', docSec: false, perms: [...adminOnly],
     attrs: [['str', 'nick', 32], ['str', 'reason', 100], ['str', 'by', 32], ['int', 'ts']] },
 ];
@@ -77,4 +81,5 @@ for (let i = 0; i < 60; i++) {
 for (const c of COLS) for (const [name, type, attrs] of c.indexes || []) await ok(`  index ${c.id}.${name}`, () => db.createIndex(DB, c.id, name, type, attrs));
 // the world itself: created here with the admin key, so a player can never replace the seed
 await ok('world/main', () => db.createDocument(DB, 'world', 'main', { seed: process.env.WORLD_SEED || '20261215', t0: Date.now() }));
+await ok('settings/main', () => db.createDocument(DB, 'settings', 'main', { newyear: '' }));
 console.log(process.exitCode ? 'Finished with errors (see above).' : 'Done. Next: add the Web platform (your github.io host name) in the Appwrite console, give your own account the label "admin", then delete the API key.');

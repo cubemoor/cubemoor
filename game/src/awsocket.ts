@@ -5,11 +5,12 @@
 //  * the oldest player acts as the "host" (simulates the mobs, decides who gets a dropped item / a container lock)
 import { client, account, databases, DB, ID, Query, Permission, Role, nickDocId } from './aw';
 import { Mesh } from './mesh';
+import { markDev } from './devbadge';
 import type { VoiceRtc } from './voice';
 
 const C_CHUNKS = 'chunks', C_PRES = 'presence', C_CHAT = 'chat', C_WORLD = 'world', C_SIG = 'signals', C_TILES = 'tiles', C_HOST = 'hostdata';
 // 1.5.0: admin-only data (only accounts with the label "admin" can write there; the database enforces it)
-const C_MODES = 'modes', C_BANS = 'bans', C_CLOCK = 'clock';
+const C_MODES = 'modes', C_BANS = 'bans', C_CLOCK = 'clock', C_STAFF = 'staff', C_SET = 'settings';
 const STALE = 40_000;           // a player not heard of for 40 s has left
 const HEARTBEAT = 15_000;       // a standing player still refreshes the presence document
 const FLUSH_MS = 1500;          // block edits are written in batches
@@ -51,6 +52,9 @@ export class AppwriteSocket {
   private creative = new Set<string>();
   /** players that show creative mode without being given it: their blocks and items are ignored */
   private cheaters = new Set<string>();
+  /** accounts of the official developer / staff (only an admin can write this list): they get the check mark */
+  private staff = new Set<string>();
+  private dev(id: string): Json { return this.staff.has(id) ? { d: 1 } : {}; }
   private nick = '';
   private jt = Date.now();
   private known = new Map<string, Edits>();     // what this client believes is in every chunk
@@ -175,6 +179,8 @@ export class AppwriteSocket {
       try { await databases.getDocument(DB, C_BANS, this.uid); return this.fail('banned'); } catch (e: any) { if (e?.code !== 404 && e?.code !== 401) console.warn('ban check', e); }
       // my game mode: survival unless an admin gave me creative
       try { await this.loadModes(); } catch (e) { console.warn('online beta: modes not loaded', e); }
+      try { await this.loadStaff(); } catch (e) { console.warn('online beta: staff not loaded', e); }
+      if (this.admin || this.staff.has(this.uid)) markDev(this.nick);
       const world = await this.world();
       this.t0 = world.t0;
       const now = Date.now();
@@ -186,7 +192,7 @@ export class AppwriteSocket {
       this.emit({
         t: 'hello', pid: this.uid, host: this.host,
         info: { id: 'online-beta', name: 'Cubemoor Online', seed: world.seed, game_mode: this.mode, ...(this.admin ? { role: 'o' } : {}), max_players: 40, motd: '', epoch: 1, now, world_t0: world.t0 },
-        players: others.map((d) => ({ i: d.$id, n: String(d.nick) })),
+        players: others.map((d) => ({ i: d.$id, n: String(d.nick), ...this.dev(d.$id) })),
       });
       // the mailbox for connections between players, and live updates (nothing is missed while the world loads)
       this.mesh = new Mesh(this.uid, {
@@ -197,7 +203,7 @@ export class AppwriteSocket {
         signal: (to, kind, data) => { void databases.createDocument(DB, C_SIG, ID.unique(), { from: this.uid, to, kind, data, ts: Date.now() }, [Permission.read(Role.user(to)), Permission.delete(Role.user(to))]).catch(() => { /* */ }); },
       });
       if (this.micTrack) this.mesh.setMic(this.micTrack);
-      const ch = [C_CHUNKS, C_PRES, C_CHAT, C_CLOCK, C_SIG, C_TILES, C_MODES, C_BANS].map((c) => `databases.${DB}.collections.${c}.documents`);
+      const ch = [C_CHUNKS, C_PRES, C_CHAT, C_CLOCK, C_SIG, C_TILES, C_MODES, C_BANS, C_STAFF].map((c) => `databases.${DB}.collections.${c}.documents`);
       this.unsub = client.subscribe(ch, (r: any) => this.live(r)) as unknown as () => void;
       await this.loadChunks();
       await this.loadTiles();
@@ -220,6 +226,11 @@ export class AppwriteSocket {
     catch (e: any) { if (e?.code !== 404) throw e; t0 = Date.now(); console.warn('online beta: world document missing - run appwrite/setup.mjs'); }
     try { const c: any = await databases.getDocument(DB, C_CLOCK, 'main'); if (Number(c.t0) > 0) t0 = Number(c.t0); } catch { /* no sleeping / time command yet */ }
     return { seed, t0 };
+  }
+  private async loadStaff() {
+    this.staff.clear();
+    const r = await databases.listDocuments(DB, C_STAFF, [Query.limit(50)]);
+    for (const d of r.documents as unknown as { $id: string }[]) this.staff.add(d.$id);
   }
   private async loadModes() {
     this.creative.clear();
@@ -313,7 +324,7 @@ export class AppwriteSocket {
           this.cheaters.add(from); // creative mode that no admin gave: everything this player builds or drops is ignored
           if (!this.warned.has(from)) { this.warned.add(from); this.sys(`${q?.n ?? 'Игрок'} показывает творческий режим без выдачи: его блоки игнорируются`); }
         } else if (!m.cr) this.cheaters.delete(from);
-        this.emit({ t: 'p', i: from, n: String(m.n ?? q?.n ?? '?').slice(0, 20), x: m.x, y: m.y, z: m.z, yw: m.yw, pt: m.pt, sn: m.sn, dd: m.dd, ...(m.cr ? { cr: 1 } : {}) });
+        this.emit({ t: 'p', i: from, n: String(m.n ?? q?.n ?? '?').slice(0, 20), x: m.x, y: m.y, z: m.z, yw: m.yw, pt: m.pt, sn: m.sn, dd: m.dd, ...(m.cr ? { cr: 1 } : {}), ...this.dev(from) });
         break;
       }
       case 'b': this.remoteEdits(m.e, from); break;
@@ -350,15 +361,15 @@ export class AppwriteSocket {
       if (/\.delete/.test(ev)) { this.dropPlayer(id); return; }
       const nick = String(p.nick ?? '?').slice(0, 20), jt = Number(p.jt) || 0;
       let q = this.players.get(id);
-      if (!q) { q = { n: nick, seen: Date.now(), jt }; this.players.set(id, q); this.emit({ t: 'j', i: id, n: nick }); this.checkHost(); }
+      if (!q) { q = { n: nick, seen: Date.now(), jt }; this.players.set(id, q); this.emit({ t: 'j', i: id, n: nick, ...this.dev(id) }); this.checkHost(); }
       q.seen = Date.now(); q.jt = jt || q.jt;
       this.mesh?.ensure(id);
       if (this.mesh?.connected(id)) return; // the direct channel delivers the position
-      this.emit({ t: 'p', i: id, n: nick, x: p.x, y: p.y, z: p.z, yw: p.yw, pt: p.pt, sn: p.sn, dd: p.dd, ...(p.cr ? { cr: 1 } : {}) });
+      this.emit({ t: 'p', i: id, n: nick, x: p.x, y: p.y, z: p.z, yw: p.yw, pt: p.pt, sn: p.sn, dd: p.dd, ...(p.cr ? { cr: 1 } : {}), ...this.dev(id) });
     } else if (col === C_CHAT) {
       if (!/\.create/.test(ev) || String(p.uid) === this.uid) return;
       if (Date.now() - Number(p.ts) > 60_000) return;
-      this.emit({ t: 'c', n: String(p.nick ?? '?').slice(0, 20), m: String(p.msg ?? '').slice(0, 200) });
+      this.emit({ t: 'c', n: String(p.nick ?? '?').slice(0, 20), m: String(p.msg ?? '').slice(0, 200), ...this.dev(String(p.uid)) });
     } else if (col === C_CHUNKS) {
       const c = chunkOfDoc(String(p.$id)); if (!c) return;
       let obj: Record<string, number> = {};
@@ -385,6 +396,10 @@ export class AppwriteSocket {
         const m = creative ? 'creative' : 'survival';
         if (m !== this.mode) { this.mode = m; this.emit({ t: 'gm', m, by: String(p.by ?? 'admin') }); }
       }
+    } else if (col === C_STAFF) {
+      const id = String(p.$id);
+      if (/\.delete/.test(ev)) { this.staff.delete(id); if (id !== this.uid) { const q = this.players.get(id); if (q) markDev(q.n, false); } }
+      else { this.staff.add(id); const nm = id === this.uid ? this.nick : this.players.get(id)?.n; if (nm) markDev(nm); }
     } else if (col === C_BANS) {
       if (/\.create/.test(ev) && String(p.$id) === this.uid) { this.sys('Вы заблокированы администратором'); this.close(4005); }
     }
@@ -587,10 +602,19 @@ export class AppwriteSocket {
     const text = msg.replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 200);
     if (!text) return;
     if (text.startsWith('/')) { this.command(text); return; }
+    if (this.admin) { const ny = /^(включить|включи|вкл|выключить|выключи|выкл)\s+нов\S*\s+год$/i.exec(text); if (ny) { void this.setNewYear(/^вы/i.test(ny[1]) ? 'off' : 'on'); return; } }
     const now = Date.now();
     if (now - this.chatAt < 800) return; // no flooding
     this.chatAt = now;
     void databases.createDocument(DB, C_CHAT, ID.unique(), { uid: this.uid, nick: this.nick, msg: text, ts: now }).catch((e) => console.warn('chat failed', e));
+  }
+  /** admin: New Year mode (snow, music, frost sky) for every player and every new visitor */
+  private async setNewYear(v: 'on' | 'off') {
+    try {
+      try { await databases.updateDocument(DB, C_SET, 'main', { newyear: v }); }
+      catch (e: any) { if (e?.code === 404) await databases.createDocument(DB, C_SET, 'main', { newyear: v }); else throw e; }
+      this.sys(v === 'on' ? 'Новый год включён для всех: снег, музыка, зимнее небо' : 'Новый год выключен для всех');
+    } catch (e) { console.warn('newyear failed', e); this.sys('Не получилось: у аккаунта должна быть метка admin'); }
   }
   private async uidOf(nick: string): Promise<string | null> {
     if (!nick || nick.toLowerCase() === this.nick.toLowerCase()) return this.uid;
@@ -637,7 +661,7 @@ export class AppwriteSocket {
     const TICKS: Record<string, number> = { day: 1000, 'день': 1000, morning: 0, 'утро': 0, noon: 6000, 'полдень': 6000, sunset: 12000, 'вечер': 12000, night: 13000, 'ночь': 13000, midnight: 18000, 'полночь': 18000 };
     if (cmd === 'help' || cmd === '?' || cmd === 'помощь') {
       this.sys('Онлайн: только выживание. Команды: /help');
-      if (this.admin) this.sys('Админ: /gm creative|survival [ник] · /ban <ник> [причина] · /unban <ник> · /banlist · /time day|night|noon|midnight');
+      if (this.admin) this.sys('Админ: /gm creative|survival [ник] · /ban <ник> [причина] · /unban <ник> · /banlist · /time day|night|noon|midnight · /newyear on|off (или «включить новый год»)');
       return;
     }
     if (cmd === 'gm' || cmd === 'gamemode' || cmd === 'creative' || cmd === 'survival' || cmd === 'креатив' || cmd === 'выживание') {
@@ -663,6 +687,14 @@ export class AppwriteSocket {
       this.mesh?.sendR(null, { t: 'pkm', k: 'timeAll', a: { p: ph, by: this.nick } });
       this.setClock(v, false, true);
       this.emit({ t: 'pkm', k: 'timeSet', a: { p: ph, tk } });
+      return;
+    }
+    if (cmd === 'newyear' || cmd === 'ny' || cmd === 'новыйгод' || cmd === 'нг' || cmd === 'зима') {
+      if (!this.admin) return deny();
+      const w = (args[0] ?? '').toLowerCase();
+      const on = ['on', '1', 'вкл', 'включить', 'да', 'true'].includes(w) ? 'on' : ['off', '0', 'выкл', 'выключить', 'нет', 'false'].includes(w) ? 'off' : null;
+      if (!on) { this.emit({ t: 'pkm', k: 'usage', a: { u: '/newyear on|off  (или: включить новый год)' } }); return; }
+      void this.setNewYear(on);
       return;
     }
     if (cmd === 'setspawn') return deny();
