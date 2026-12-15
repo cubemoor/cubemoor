@@ -1509,8 +1509,8 @@ function attachOnline(sess: OnlineSession, edits: Edits) {
   sess.pre = [];
   sess.onState = (s) => remotes.update(s);
   sess.onLeftPlayer = (id) => remotes.remove(id);
-  sess.onJoin = (nick) => { addChat(null, t('net.joined', { nick }), true); updateBadge(); if (!bw) cosOf(nick, (c) => { const j = isDevNick(nick) ? 'join_dev' : c.join; if (online === sess && j) showJoinBanner(nick, j); }, true); }; // 1.1.2: bought join banner
-  if (!bw) cosOf(sess.nick, (c) => { const j = isDevNick(sess.nick) || shopState?.dev ? 'join_dev' : c.join; if (online === sess && j) showJoinBanner(sess.nick, j); }, true);
+  sess.onJoin = (nick) => { addChat(null, t('net.joined', { nick }), true); updateBadge(); if (!bw) cosOf(nick, (c) => { const j = c.join === 'join_dev' ? '' : c.join; if (online === sess && j) showJoinBanner(nick, j); }, true); }; // 1.1.2: bought join banner
+  if (!bw) cosOf(sess.nick, (c) => { const j = c.join === 'join_dev' ? '' : c.join; if (online === sess && j) showJoinBanner(sess.nick, j); }, true);
   sess.onLeave = (nick) => { addChat(null, t('net.left', { nick }), true); updateBadge(); };
   sess.onCount = () => updateBadge();
   sess.onChat = (nick, msg, sys) => addChat(sys ? null : nick, msg, sys);
@@ -1519,11 +1519,13 @@ function attachOnline(sess: OnlineSession, edits: Edits) {
     if (online !== sess) return;
     if (bw) {
       toTitle();
+      if (reason === 'afk') return;
       openModes();
       setBwStatus(reason === 'bwend' ? t('bw.ended') : t('net.kick.' + reason), reason === 'bwend' ? '' : 'err');
       return;
     }
     toTitle();
+    if (reason === 'afk') return; // quiet return to the title: no Online / servers screen and no message
     openMulti();
     setMultiStatus(t('net.kick.' + reason), 'err');
   };
@@ -1906,8 +1908,23 @@ function essStart(sess: OnlineSession, hadSave: boolean) {
 }
 const essKey = (sess: OnlineSession) => `cubemoor.ess.${sess.info.id}.${sess.info.pack?.at ?? ''}`;
 const essFirst = (sess: OnlineSession) => !localStorage.getItem(essKey(sess));
-function essTp(p: EssPos) {
+/** online spawn: a free spot near the point (floor below, two free blocks above), so players do not stand inside each other */
+function spreadSpawn(p: { x: number; y: number; z: number }): { x: number; y: number; z: number } {
+  if (!world) return p;
+  const bx = Math.floor(p.x), by = Math.floor(p.y), bz = Math.floor(p.z);
+  for (let i = 0; i < 16; i++) {
+    const a = Math.random() * Math.PI * 2, r = i === 0 ? 0 : 1 + Math.random() * 3;
+    const x = Math.floor(p.x + Math.cos(a) * r), z = Math.floor(p.z + Math.sin(a) * r);
+    for (const dy of [0, 1, -1]) {
+      const y = by + dy;
+      if (world.isSolid(x, y - 1, z) && !world.isSolid(x, y, z) && !world.isSolid(x, y + 1, z)) return { x: x + 0.5, y, z: z + 0.5 };
+    }
+  }
+  return { x: bx + 0.5, y: p.y, z: bz + 0.5 };
+}
+function essTp(p0: EssPos) {
   if (!player) return;
+  const p = online && !bw ? { ...p0, ...spreadSpawn(p0) } : p0;
   player.teleport(p.x, p.y + 0.2, p.z); fallPeak = p.y; player.vx = player.vy = player.vz = 0;
   if (online) try { localStorage.setItem(essKey(online), '1'); } catch { /* */ }
 }
@@ -2405,7 +2422,10 @@ function respawn() {
     toast(t('toast.bedMissing'));
   }
   fallPeak = spawnPoint.y;
-  player.teleport(spawnPoint.x, spawnPoint.y + 0.2, spawnPoint.z);
+  const sp2 = online && !bw && !bedPos ? spreadSpawn(spawnPoint) : spawnPoint; // online: players do not pile up on one block
+  if (online && !bw) invuln = 4; // a few seconds of spawn protection
+  player.teleport(sp2.x, sp2.y + 0.2, sp2.z);
+  player.vx = player.vy = player.vz = 0;
   player.flying = false;
   mode = 'play';
   show(null);

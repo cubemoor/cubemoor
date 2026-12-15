@@ -59,7 +59,7 @@ class TikPlayer {
     parent.append(f);
     players.add(this);
   }
-  cmd(type: string, value?: unknown) { try { this.el.contentWindow?.postMessage({ type, value, 'x-tiktok-player': true }, '*'); } catch { /* */ } }
+  cmd(type: string, value?: unknown) { try { this.el.contentWindow?.postMessage({ type, value, 'x-tiktok-player': true }, 'https://www.tiktok.com'); } catch { /* */ } }
   setMute(m: boolean) { this.want = m; if (this.ready && m !== this.muted) this.cmd(m ? 'mute' : 'unMute'); }
   play() { this.paused = false; this.cmd('play'); }
   pause() { this.paused = true; this.cmd('pause'); }
@@ -423,7 +423,7 @@ export class TvSystem {
       this.uiPlayer.onTick = () => this.syncButtons();
     } else scr.innerHTML = `<div class="tv-offmsg">${ICON.note}<span>${esc(t('tv.pick'))}</span></div>`;
     const now = this.ui.querySelector<HTMLElement>('.tv-now')!;
-    now.innerHTML = tile?.v ? `<b>@${esc(tile.u ?? '')}</b><span>${esc(tile.ti ?? '')}</span><a href="https://www.tiktok.com/@${encodeURIComponent(tile.u ?? 'tiktok')}/video/${tile.v}" target="_blank" rel="noopener">${esc(t('tv.open'))}</a>` : '';
+    now.innerHTML = tile?.v ? `<b>@${esc(tile.u ?? '')}</b><span>${esc(tile.ti ?? '')}</span><a href="https://www.tiktok.com/@${encodeURIComponent(tile.u ?? 'tiktok')}/video/${encodeURIComponent(String(tile.v))}" target="_blank" rel="noopener">${esc(t('tv.open'))}</a>` : '';
     this.syncButtons();
   }
   private syncButtons() {

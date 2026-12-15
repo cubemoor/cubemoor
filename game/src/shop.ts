@@ -129,7 +129,7 @@ export function setBalance(bal: number, candy?: number) { if (shopState) { shopS
 /** 1.3.2: the free New Year hat from the skins screen (kept on this device) */
 const HAT_KEY = 'cubemoor.hat';
 export const santaHatOn = (): boolean => { try { return localStorage.getItem(HAT_KEY) === '1'; } catch { return false; } };
-export function setSantaHat(on: boolean) { try { localStorage.setItem(HAT_KEY, on ? '1' : '0'); } catch { /* storage blocked */ } window.dispatchEvent(new Event('cubemoor-hat')); }
+export function setSantaHat(on: boolean) { try { localStorage.setItem(HAT_KEY, on ? '1' : '0'); } catch { /* storage blocked */ } ver++; window.dispatchEvent(new Event('cubemoor-hat')); }
 export const myCos = (): Cos => (santaHatOn() ? { ...(shopState?.eq ?? {}), head: 'hat_santa' } : shopState?.eq ?? {});
 
 // ---- other players' cosmetics (public, cached by nick)

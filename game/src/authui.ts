@@ -65,7 +65,7 @@ function build() {
         <button class="awa-skip" type="button"></button>
       </form>
       <div class="awa-done hidden" aria-live="polite">
-        <svg viewBox="0 0 52 52" class="awa-check"><circle cx="26" cy="26" r="23"/><path d="M15 27l8 8 15-17"/></svg>
+        <svg viewBox="0 0 52 52" class="awa-check"><circle cx="26" cy="26" r="23"/><path d="M16 27l7 7 14-15"/></svg>
         <h3 class="awa-dn"></h3><p class="awa-ds"></p>
         <div class="awa-conf"></div>
       </div>

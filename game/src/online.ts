@@ -6,7 +6,7 @@ import { NICK_FX } from './girlwear';
 import { applyEmote, resetRoot, isEmote, emoteLocked, type EmoteState } from './emotes';
 import { CosSet } from './cosmetics';
 import { getAccount } from './auth';
-import { cosOf, cosVersion, myCos, type Cos } from './shop';
+import { cosOf, cosVersion, myCos, santaHatOn, type Cos } from './shop';
 import * as THREE from 'three';
 import { createHumanoid, type Humanoid } from './models';
 import { itemGeometry } from './icons';
@@ -540,11 +540,11 @@ export class OnlineSession {
     }
     // skin: when someone joins, when it changes, a few times at the start (BedWars match) and every 30 s
     this.skT += dt;
-    const sk = { ...mySkinNet(), cv: cosVersion() }, skSig = `${sk.d ? sk.d.length + sk.d.slice(-40) : '-'}|${sk.sl}|${sk.as}|${sk.ls}|${sk.cv}`;
+    const sk = { ...mySkinNet(), cv: cosVersion(), hat: santaHatOn() ? 1 : 0 }, skSig = `${sk.d ? sk.d.length + sk.d.slice(-40) : '-'}|${sk.sl}|${sk.as}|${sk.ls}|${sk.cv}|${sk.hat}`;
     if (force || skSig !== this.skSig || (this.skT >= this.skNext && (this.players.size > 1 || this.skNext < 4))) {
       this.skSig = skSig; this.skT = 0;
       this.skNext = this.skNext < 4 ? this.skNext * 2 + 1 : 30;
-      if (sk.d || sk.sl || sk.as !== 1 || sk.ls !== 1 || sk.cv || force || this.skSent) { this.sendX('skin', sk); this.skSent = true; }
+      if (sk.d || sk.sl || sk.as !== 1 || sk.ls !== 1 || sk.cv || sk.hat || force || this.skSent) { this.sendX('skin', sk); this.skSent = true; }
     }
   }
   swingArm() {
@@ -709,6 +709,8 @@ export class Remote {
   /** shop cosmetics */
   cos: CosSet | null = null;
   cosV = -1;
+  /** the free New Year hat (worn client-side, sent along with the skin) */
+  hat = false;
   prevY = 0;
   vy = 0;
   /** own avatar in 1st person: only the shop cosmetics are drawn (body, armor and held item hidden) */
@@ -860,7 +862,8 @@ export class RemotePlayers {
     if (!r) { this.pendingSkin.set(id, m); return; }
     if (r.grn) return; // Granny keeps her own skin
     const cv = Number.isInteger(m.cv) ? m.cv : 0;
-    if (cv !== r.cosV) { const first = r.cosV < 0; r.cosV = cv; cosOf(r.nick, (c) => { if (this.map.get(id) === r) { r.setCos(c); this.retag(r); } }, !first); }
+    const hat = m.hat === 1 || m.hat === true;
+    if (cv !== r.cosV || hat !== r.hat) { const first = r.cosV < 0; r.cosV = cv; r.hat = hat; cosOf(r.nick, (c) => { if (this.map.get(id) === r) { r.setCos(r.hat ? { ...c, head: 'hat_santa' } : c); this.retag(r); } }, !first); }
     const sz = [0.8, 1, 1.25];
     const idx = (v: unknown) => (v === 0 || v === 1 || v === 2 ? v : 1);
     const opts: HumanoidOpts = { tex64: true, layers: true, slim: !!m.sl, arms: sz[idx(m.as)], legs: sz[idx(m.ls)] };
@@ -976,7 +979,7 @@ export class RemotePlayers {
       if (e) { this.pendingEq.delete(s.id); r.setHeld(e.h, this.itemMat); r.setArmor(e.a); }
       const sk = this.pendingSkin.get(s.id);
       if (sk) { this.pendingSkin.delete(s.id); this.skin(s.id, sk); }
-      if (r.cosV < 0) { const rr = r; rr.cosV = 0; cosOf(rr.nick, (c) => { if (this.map.get(s.id) === rr) { rr.setCos(c); this.retag(rr); } }); }
+      if (r.cosV < 0) { const rr = r; rr.cosV = 0; cosOf(rr.nick, (c) => { if (this.map.get(s.id) === rr) { rr.setCos(rr.hat ? { ...c, head: 'hat_santa' } : c); this.retag(rr); } }); }
       this.retag(r);
       if (this.pnSet.has(s.id)) r.setPumpkin(true);
       if (this.grSet.has(s.id)) r.setGranny(true);
