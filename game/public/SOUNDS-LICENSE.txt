@@ -1,0 +1,45 @@
+Sound effects (public/sounds/*.mp3)
+===================================
+Converted (mono, 32 kHz mp3) by scripts/sounds.py from the free sound set of VoxeLibre / MineClone2
+(https://git.minetest.land/VoxeLibre/VoxeLibre, mods CORE/mcl_sounds, ENTITIES/mobs_mc, ITEMS/mcl_tnt, mcl_doors,
+mcl_bows, mcl_chests, mcl_fire, mcl_armor, PLAYER/mcl_hunger, PLAYER/vl_cavesounds ...).
+Most block/footstep/dig sounds originate from Minetest Game (CC BY-SA 3.0, see https://github.com/minetest/minetest_game);
+the rest are free (CC0 / CC BY / CC BY-SA / GPL) recordings credited by the upstream project in its own attribution files.
+Minecraft's original sound files are proprietary (Mojang/Microsoft) and are NOT included.
+
+Pig and zombie voices (1.0.1)
+-----------------------------
+- pig_say_1..4, pig_hurt_1..2: "Pig SFX pack" by Vinrax, CC BY 3.0, https://opengameart.org/content/pig-sfx-pack
+- zombie_say_1..4, zombie_hurt_1..3, zombie_death_1: "Zombies sound pack" by artisticdude, CC0, https://opengameart.org/content/zombies-sound-pack
+  (1.0.2: re-encoded from the original 44.1 kHz recordings, trimmed and normalised, no pitch change)
+Background music (public/music/theme.mp3): provided by the game's author.
+
+Halloween music (1.0.8)
+-----------------------
+- music/halloween.mp3: "Moonlit Lullaby for the Lost" by Tsorthan Grove, CC0 1.0, https://opengameart.org/content/moonlit-lullaby-for-the-lost
+- music/halloween2.mp3: "Lanterns in the Hollowed Forest" by Tsorthan Grove, CC0 1.0, https://opengameart.org/content/lanterns-in-the-hollowed-forest
+  (re-encoded to mp3, loudness normalised to the main theme)
+
+"Pumpkin Night" Halloween mode (1.0.8) - sounds/pn_*.mp3
+--------------------------------------------------------
+Trimmed, faded, loudness normalised, converted to mono 32 kHz mp3. Thanks to the authors!
+- pn_bell_1: "Church Bell" by qubodup, CC BY-SA 3.0, https://opengameart.org/content/church-bell
+- pn_laugh_1: "Evil Laugh" by AntumDeluge, CC0, https://opengameart.org/content/evil-laugh
+- pn_laugh_2: "Evil Cackle Laugh 1" by Nocturnal_Vanguard, CC0, https://opengameart.org/content/evil-cackle-laugh-1
+- pn_laugh_3, pn_scream_1, pn_scream_2, pn_creak_1, pn_creak_2, pn_slam_1, pn_roar_1, pn_groan_1:
+  "25 spooky sound effects" by bart (Bart Kelsey), CC BY 3.0, https://opengameart.org/content/25-spooky-sound-effects
+- pn_howl_1: "Wolf howls" (US National Park Service recording), public domain, https://commons.wikimedia.org/wiki/File:Wolf_howls.ogg
+- pn_owl_1, pn_owl_2: "Strix aluco male" by Vianney Bajart, CC BY-SA 4.0, https://commons.wikimedia.org/wiki/File:Strix_aluco_male.oga
+- pn_whoosh_1: "Air whoosh" by pyranostudios, CC0, https://opengameart.org/content/air-whoosh
+- pn_heart_1: "Heartbeat (single sound)" by qubodup, CC0, https://opengameart.org/content/heartbeat-single-sound
+- pn_candy_1, pn_flash_1: synthesised for Cubemoor with ffmpeg (CC0)
+
+1.0.9 "Granny's Dark Forest" (all CC0 / public domain, from OpenGameArt.org):
+  sounds/gr_scare_1.mp3    - mix of "Female Scream 1" (opengameart.org/content/female-scream-1) and "scream_01" from "80 CC0 creature SFX" (opengameart.org/content/80-cc0-creature-sfx)
+  sounds/gr_screech_1.mp3  - "Evil Screech 1" (opengameart.org/content/evil-screech-1)
+  sounds/gr_cackle_1.mp3   - "Witch Cackle" (opengameart.org/content/witch-cackle)
+  sounds/gr_bell_1/2.mp3, gr_twig_1/2.mp3, gr_part_1.mp3 - "bell_01/02", "wooden_01/02", "tools_01" from "100 CC0 SFX" (opengameart.org/content/100-cc0-sfx)
+  sounds/gr_crow_1/2.mp3   - "Crow Caw" (opengameart.org/content/crow-caw), "Crow" (opengameart.org/content/crow)
+  sounds/gr_engine_1.mp3   - "Car Engine Start 01" (opengameart.org/content/car-engine-start-01)
+  sounds/gr_breath_1.mp3   - "breath" from "80 CC0 creature SFX" (opengameart.org/content/80-cc0-creature-sfx)
+  music/granny.mp3         - "Ambient Horror" (opengameart.org/content/ambient-horror)

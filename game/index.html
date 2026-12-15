@@ -1,0 +1,725 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <script>
+    // Some hosts serve the game in a sandboxed document where storage access throws.
+    // Keep an in-memory copy so the game still starts (progress just is not saved).
+    (() => {
+      const make = () => {
+        const m = new Map();
+        return {
+          get length() { return m.size; },
+          clear() { m.clear(); },
+          getItem(k) { k = String(k); return m.has(k) ? m.get(k) : null; },
+          setItem(k, v) { m.set(String(k), String(v)); },
+          removeItem(k) { m.delete(String(k)); },
+          key(i) { return [...m.keys()][i] ?? null; },
+        };
+      };
+      const patch = (name) => {
+        try { const s = window[name]; s.getItem('__cubemoor_probe__'); if (s) return; } catch { /* blocked */ }
+        const shim = make();
+        for (const target of [window, Window.prototype]) {
+          try { Object.defineProperty(target, name, { configurable: true, get: () => shim }); } catch { /* keep trying */ }
+        }
+      };
+      patch('localStorage'); patch('sessionStorage');
+    })();
+    </script>
+    <meta name="theme-color" content="#000000" />
+    <meta name="google-site-verification" content="Ly5NVuDD1A16AQFT7U0SORr-paPCvtvgez8ItQR0ho0" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Cubemoor" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <title>Cubemoor</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="icon" type="image/png" sizes="64x64" href="/favicon.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<style>
+#dawn{position:fixed;inset:0;z-index:2147483646;isolation:isolate;overflow:hidden;display:grid;place-items:center;color:#fff7db;background:linear-gradient(#081429,#51476c 60%,#f7a16b);font:18px 'VT323','CubeCyr',monospace;touch-action:manipulation;transition:opacity .53s ease;--done:20%}
+#dawn.out{opacity:0;pointer-events:none}
+.dawn-art,.dawn-art:after,.embers{position:absolute;inset:0;pointer-events:none}
+.dawn-art{background:url('/dawn.png') center center/100% 100% no-repeat;image-rendering:pixelated;z-index:-2;animation:sky 8s ease-out both}
+.dawn-art:after{content:'';background:linear-gradient(transparent 65%,#06102433 74%,#040f22ca),radial-gradient(ellipse at 50% 42%,transparent 32%,#05112650)}
+#dawn .dawn-brand{position:absolute;top:38%;left:50%;transform:translate(-50%,-50%);text-align:center;animation:appear .72s cubic-bezier(.2,.75,.32,1) both}
+#dawn .dawn-brand img{display:block;margin:auto;width:auto;height:clamp(60px,min(22vh,30vw),183px);filter:drop-shadow(0 7px #0b132d88) drop-shadow(0 0 22px #ffde9461);animation:lift 3s ease-in-out infinite}
+#dawn h1{margin:clamp(10px,2vh,22px) 0 0;line-height:.84;font-family:'VT323',monospace;font-weight:900;font-size:min(17vw,18vh,167px);letter-spacing:.035em;color:#fff6d9;text-shadow:0 .035em #ebb476,0 .078em #995144,0 .11em #241c36,.025em .13em #18172e,-.02em .01em #261d36,.02em .01em #261d36}
+#dawn .dawn-load{position:absolute;top:77%;width:min(320px,69vw);text-align:center;line-height:1.1;color:#fff;text-shadow:1px 2px 2px #09101e;font-size:clamp(17px,2.8vh,24px)}
+#dawn-track{height:13px;padding:2px;border:2px solid #111a2b;box-shadow:0 0 0 1px #ffedba59,0 3px #0f162e85;background:#19273b;margin-bottom:10px}
+#dawn-track>div{height:100%;width:var(--done);transition:width .4s ease-out;background:repeating-linear-gradient(90deg,transparent 0 calc(100% / 10 - 2px),#091f233b calc(100% / 10 - 2px) 10%),linear-gradient(#ecffaa 0 38%,#9fda75 38%);box-shadow:0 0 12px #cdf78177}
+#dawn footer{position:absolute;bottom:max(12px,env(safe-area-inset-bottom));left:max(16px,env(safe-area-inset-left));right:max(16px,env(safe-area-inset-right));display:flex;justify-content:space-between;align-items:center}
+#dawn button{background:#0c192eaa;border:1px solid #f6e6d95c;box-shadow:inset 0 -3px #040c1780;border-radius:5px;font:inherit;color:#fff7dc;min-height:42px;padding:5px clamp(8px,2vw,16px);cursor:pointer;touch-action:manipulation}
+#dawn button:hover,#dawn button:focus-visible{outline:2px solid #fbd294;background:#28384c}
+#dawn-sound[aria-pressed=true]{color:#bcffaf}
+.embers{z-index:-1}.embers i{position:absolute;width:4px;height:4px;background:#fffbc1;left:21%;top:58%;box-shadow:0 0 10px 2px #ffc870a8;animation:ember 4s infinite ease-in-out}
+.embers i:nth-child(2){left:76%;top:36%;animation-delay:-1s}.embers i:nth-child(3){left:85%;top:65%;animation-delay:-3s}.embers i:nth-child(4){left:13%;top:41%;animation-delay:-2s}.embers i:nth-child(5){left:64%;top:62%;animation-delay:-1.6s}.embers i:nth-child(6){left:34%;top:38%;animation-delay:-.4s}
+@keyframes ember{0%,100%{opacity:0;transform:translate(0,30px)}50%{opacity:1;transform:translate(6px,-8px)}99%{opacity:0;transform:translate(-12px,-50px)}}
+@keyframes sky{from{transform:scale(1.045)}to{transform:scale(1)}}
+@keyframes lift{50%{transform:translateY(-5%)}}
+@keyframes appear{from{opacity:0;transform:translate(-50%,-40%) scale(.94)}to{opacity:1;transform:translate(-50%,-50%)}}
+@media(orientation:portrait){.dawn-art{background-size:auto 100%}#dawn h1{font-size:16vw}#dawn footer{font-size:16px;bottom:max(17px,env(safe-area-inset-bottom))}}
+@media(max-height:510px){#dawn .dawn-load{width:36vw;top:76%}#dawn footer{font-size:15px;bottom:6px}#dawn button{padding:4px 7px}#dawn-track{margin-bottom:5px}}
+@media(prefers-reduced-motion:reduce){#dawn,#dawn *{animation:none!important;transition:none!important}}
+</style>
+  </head>
+  <body>
+    <section id="dawn" role="dialog" aria-modal="true" aria-labelledby="dawn-title">
+      <div class="dawn-art"></div><div class="embers" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="dawn-brand"><img src="/cubemoor-mark.svg" width="114" height="132" alt="" fetchpriority="high"><h1 id="dawn-title">CUBEMOOR</h1></div>
+      <div class="dawn-load"><div id="dawn-track" role="progressbar" aria-labelledby="dawn-state" aria-valuemin="0" aria-valuemax="5" aria-valuenow="1"><div></div></div><div id="dawn-state" role="status">Загрузка…</div></div>
+      <footer><button id="dawn-sound" type="button">♫</button><button id="dawn-next" type="button">Пропустить ›</button></footer>
+    </section>
+    <audio id="dawn-player" src="/music/dawn.mp3" preload="auto" playsinline></audio>
+    <script>
+    (()=>{
+      const by=k=>document.getElementById('dawn'+k),screen=by(''),player=by('-player'),sound=by('-sound'),next=by('-next');
+      let lang=navigator.language,volume=.4;
+      try{lang=localStorage.getItem('betacraft.lang')||lang;volume=(JSON.parse(localStorage.getItem('betacraft.settings')||'{}').music??40)/100}catch{}
+      const ru=/^(ru|be|uk)/i.test(lang),msg=(r,en)=>ru?r:en;
+      const stages=ru?['','Запускаем игру…','Загружаем текстуры…','Собираем блоки…','Создаём пейзаж…','Готово!']:['','Starting up…','Loading textures…','Building blocks…','Preparing scenery…','Ready!'];
+      let ready=false,failed=false,leaving=false,skip=false,silent=volume<=0,began=false,mutedByUser=false,deadline=performance.now()+4300;
+      const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if(reduced)deadline=performance.now()+700;
+      const label=()=>{sound.textContent=silent?msg('♫ Без звука','♫ Muted'):player.paused?msg('♫ Включить музыку','♫ Play music'):msg('Ⅱ Музыка','Ⅱ Music');sound.setAttribute('aria-pressed',String(!player.paused&&!silent))};
+      const start=()=>{if(silent||leaving||document.hidden||player.ended||!player.paused)return;player.volume=Math.min(1,Math.max(0,volume));player.play().catch(label)};
+      player.onplaying=()=>{began=true;label()};player.onpause=label;
+      player.onerror=()=>{sound.hidden=true};
+      function finish(){
+        if(leaving||!ready||failed)return;leaving=true;screen.classList.add('out');
+        const initial=player.volume, time=performance.now(), duration=reduced?80:550;
+        const fade=()=>{const k=Math.min(1,(performance.now()-time)/duration);player.volume=initial*(1-k);if(k<1)requestAnimationFrame(fade);else{player.pause();screen.remove();window.dispatchEvent(new CustomEvent('dawn:exit',{detail:{began,mutedByUser}}));if(!player.loop)player.remove();}};fade();
+      }
+      function step(n){
+        if(leaving||failed||ready)return;
+        if(!n){failed=true;by('-state').textContent=msg('Не удалось загрузить игру','Startup failed');next.hidden=false;next.textContent=msg('Обновить ↻','Retry ↻');player.pause();return;}
+        by('-state').textContent=stages[n];by('-track').setAttribute('aria-valuenow',n);screen.style.setProperty('--done',n*20+'%');
+        if(n===5){next.onclick=advance;ready=true;next.textContent=msg('В меню ›','Continue ›');setTimeout(finish,skip?0:Math.max(250,deadline-performance.now()))}
+      }
+      function advance(){if(failed){location.reload();return}skip=true;if(ready)finish();else{next.hidden=true;deadline=0}}
+      next.onclick=advance;next.textContent=msg('Пропустить ›','Skip ›');
+      sound.onclick=()=>{if(player.paused){silent=mutedByUser=false;if(!volume)volume=.35;if(player.ended)player.currentTime=0;start()}else{silent=mutedByUser=true;player.pause()}label()};
+      screen.addEventListener('click',e=>{if(!e.target.closest('button')&&!failed)start()});
+      const key=e=>{if(!screen.isConnected){window.removeEventListener('keydown',key,true);return}e.stopImmediatePropagation();if(e.code==='Escape'||(e.code==='Enter'&&e.target.tagName!=='BUTTON')){e.preventDefault();advance()}else if(e.code==='Space'&&e.target.tagName!=='BUTTON'){e.preventDefault();start()}};
+      window.addEventListener('keydown',key,true);window.addEventListener('dawn:step',e=>step(e.detail));
+      document.addEventListener('visibilitychange',()=>{if(!screen.isConnected)return;if(document.hidden)player.pause();else if(began&&!failed)start()});
+      document.addEventListener('DOMContentLoaded',()=>{for(const el of document.body.children)if(el!==screen && el instanceof HTMLElement && !el.inert){el.inert=true;el.dataset.dawnLock='1'}});
+      window.addEventListener('dawn:exit',()=>document.querySelectorAll('[data-dawn-lock]').forEach(el=>{el.inert=false;delete el.dataset.dawnLock}),{once:true});
+      window.addEventListener('error',e=>{if(e.target?.tagName==='SCRIPT'||(e.message&&/WebGL/i.test(e.message)))step(0)},true);
+      step(1);label();start();setTimeout(()=>{if(!ready&&!failed){next.hidden=false;next.textContent=msg('Обновить ↻','Retry ↻');next.onclick=()=>location.reload()}},30000);
+    })();
+    </script>
+
+    <canvas id="c"></canvas>
+    <div id="sleep"></div>
+
+    <div id="hud" class="hidden">
+      <div id="crosshair"></div>
+      <div id="fps"></div>
+      <pre id="debug" class="hidden"></pre>
+      <div id="toast"></div>
+      <div id="netbadge" class="hidden"></div>
+      <div id="ping" class="hidden"></div>
+      <div id="lock-hint" class="hidden" data-i18n="hud.clickToPlay">Click to continue</div>
+      <!-- 1.0.9: voice chat -->
+      <div id="vc-bar" class="hidden">
+        <button id="vc-mic" class="vc-b" aria-label="Microphone"><i data-pix="micx"></i><b>V</b><span class="vc-lv"></span></button>
+        <button id="vc-spk" class="vc-b" aria-label="Voices"><i data-pix="spk"></i><b>M</b></button>
+      </div>
+      <div id="vc-talk"></div>
+      <button id="vc-unlock" class="hidden"><i data-pix="spk"></i><span data-i18n="vc.unlock">Tap to hear voices</span></button>
+      <div id="plist" class="hidden"></div>
+      <div id="chat"></div>
+      <div id="chat-bar" class="hidden"><input id="chat-input" type="text" class="hidden" maxlength="120" autocomplete="off" spellcheck="false" enterkeyhint="send" /><button id="chat-send" aria-label="Send"><svg viewBox="0 0 8 8" width="22" height="22" shape-rendering="crispEdges" aria-hidden="true"><path fill="currentColor" d="M1 0h2v1h1v1h1v1h1v2H5v1H4v1H3v1H1V6h1V5h1V3H2V2H1z"/></svg></button><button id="chat-x" aria-label="Close">X</button></div>
+      <div id="hotbar"></div>
+      <div id="water" class="hidden"></div>
+      <div id="lava" class="hidden"></div>
+      <div id="hurt"></div>
+      <div id="bars"><div class="row1"><div id="armorbar"></div><div id="bubbles"></div></div><div class="row2"><div id="hearts"></div><div id="food"></div></div></div>
+    </div>
+
+    <!-- Title -->
+    <div id="title" class="screen bm">
+      <div class="vignette"></div>
+      <div class="mc-wrap">
+        <header class="moor-mast">
+          <div class="moor-line"><img src="/cubemoor-mark.svg" width="86" height="100" alt=""><h1 aria-label="CubeMoor">CUBE<span>MOOR</span></h1></div>
+          <div class="moor-edition"><span><b>DAWN</b><i aria-hidden="true"></i>v1.3.0</span></div>
+          <div id="splash" hidden></div>
+        </header>
+        <div id="menu-loading" role="status" data-i18n="ss.loading">Loading…</div><div class="mc-menu hidden">
+          <button class="mc-btn" id="ny-switch" aria-pressed="false"><span aria-hidden="true">❄</span><span id="ny-label">Новый год</span><b id="ny-hint">ЖМИ!</b></button>
+          <button class="mc-btn" id="mc-play" data-i18n="menu.single">Singleplayer</button>
+          <button class="mc-btn mc-online" id="mc-online"><span id="mc-online-l">Онлайн</span><b class="mc-beta">BETA</b></button>
+          <div class="mc-row">
+            <button class="mc-btn" id="btn-options" data-i18n="menu.options">Options</button>
+            <button class="mc-btn" id="btn-controls" data-i18n="menu.controls">Controls</button>
+          </div>
+          <button class="mc-btn admin hidden" id="t-admin"><i class="tic" data-pix="gear"></i><span>Админ</span></button>
+        </div>
+      </div>
+      <div class="foot-r" data-i18n="menu.disclaimer">Not an official Minecraft product. Not approved by or associated with Mojang.</div>
+    </div>
+
+    <!-- Account: register / log in -->
+    <div id="auth" class="screen dirt hidden">
+      <div class="logo au-logo">CUBEMOOR</div>
+      <div class="panel auth-panel">
+        <div class="opt-tabs au-tabs"><button class="otab on" id="au-tab-reg" data-i18n="auth.reg">Sign up</button><button class="otab" id="au-tab-in" data-i18n="auth.in">Log in</button></div>
+        <form id="au-form" autocomplete="on" onsubmit="return false">
+          <div id="au-reg">
+            <label for="au-email" data-i18n="auth.email">E-mail</label>
+            <input id="au-email" type="email" maxlength="120" autocomplete="email" spellcheck="false" placeholder="name@mail.com" />
+            <label for="au-nick" data-i18n="multi.nick">Nickname</label>
+            <input id="au-nick" type="text" maxlength="16" autocomplete="username" spellcheck="false" />
+          </div>
+          <div id="au-in" class="hidden">
+            <label for="au-login" data-i18n="auth.login">E-mail or nickname</label>
+            <input id="au-login" type="text" maxlength="120" autocomplete="username" spellcheck="false" />
+          </div>
+          <div id="au-pwrap">
+            <label for="au-pass" data-i18n="auth.pass">Password</label>
+            <div class="au-prow"><input id="au-pass" type="password" maxlength="100" autocomplete="new-password" /><button type="button" class="btn small" id="au-eye" data-i18n="auth.show">Show</button></div>
+          </div>
+          <div id="au-gnick" class="hidden">
+            <div class="dim" data-i18n="auth.gnick">Almost done! Choose a nickname for your Google account</div>
+            <input id="au-gnick-in" type="text" maxlength="16" autocomplete="off" spellcheck="false" />
+          </div>
+          <div id="au-hint" class="dim au-hint" data-i18n="auth.hint">Nickname: 3-16 letters, digits or _. Password: at least 6 characters.</div>
+          <div id="au-status" class="dim">&nbsp;</div>
+          <button type="submit" class="btn" id="au-go" data-i18n="auth.regGo">Create account</button>
+        </form>
+        <div class="au-or"><span data-i18n="auth.or">or</span></div>
+        <button class="btn gbtn" id="au-gbtn"><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg><span data-i18n="auth.google">Continue with Google</span></button>
+        <div id="au-gsi" class="hidden"></div>
+        <button class="linkbtn hidden" id="au-skip" data-i18n="auth.skip">Play without an account (singleplayer only)</button>
+      </div>
+    </div>
+
+    <!-- Skins -->
+    <div id="skins" class="screen dirt hidden">
+      <h2 data-i18n="skin.title">Skins</h2>
+      <div class="skin-wrap">
+        <div class="skin-view" id="skin-view"></div>
+        <div class="panel skin-panel">
+          <div class="skin-cards">
+            <button class="skin-card" id="skin-orig"><canvas width="48" height="48"></canvas><span data-i18n="skin.orig">Original</span></button>
+            <button class="skin-card" id="skin-own"><canvas width="48" height="48"></canvas><span data-i18n="skin.own">Your skin</span></button>
+            <button class="skin-card hat" id="skin-hat" aria-pressed="false"><canvas width="48" height="48"></canvas><span id="skin-hat-l">Новогодняя шапка</span></button>
+            <button class="skin-card dev hidden" id="skin-dev"><canvas width="48" height="48"></canvas><span data-i18n="skin.dev">Developer</span></button>
+          </div>
+          <button class="btn small" id="skin-upload" data-i18n="skin.upload">Upload skin (PNG)</button>
+          <input type="file" id="skin-file" accept="image/png,.png" hidden />
+          <div class="skin-msg" id="skin-msg" data-i18n="skin.hint">PNG 64x64 or 64x32</div>
+          <div class="skin-row"><span data-i18n="skin.model">Arms model</span><div class="skin-seg" id="skin-model"></div></div>
+          <div class="skin-row"><span data-i18n="skin.arms">Arm size</span><div class="skin-seg" id="skin-arms"></div></div>
+          <div class="skin-row"><span data-i18n="skin.legs">Leg size</span><div class="skin-seg" id="skin-legs"></div></div>
+        </div>
+      </div>
+      <div class="menu"><button class="btn" id="btn-skins-back" data-i18n="options.done">Done</button></div>
+    </div>
+
+    <!-- Profile (1.0.7) -->
+    <div id="profile" class="screen dirt hidden">
+      <h2 data-i18n="prof.title">Profile</h2>
+      <div class="prof-wrap">
+        <div class="prof-view" id="prof-view"></div>
+        <div class="panel prof-panel">
+          <div class="prof-head">
+            <canvas id="prof-face" width="40" height="40"></canvas>
+            <div class="prof-id"><div class="prof-nick"><span id="prof-nick"></span><span id="prof-dev"></span></div><div class="prof-sub" id="prof-sub"></div></div>
+            <button class="prof-rank" id="prof-rankbtn"><img id="prof-rank-em" alt=""><span><b id="prof-rank"></b><small id="prof-rank-name"></small></span></button>
+          </div>
+          <div class="prof-tabs" role="tablist"><button class="on" data-pt="main" data-i18n="prof.tabMain">Overview</button><button data-pt="ranks"><img class="pt-em" id="prof-tab-em" alt=""><span data-i18n="prof.tabRanks">Ranks</span></button></div>
+          <div class="prof-page" data-pp="main">
+            <div class="prof-stats" id="prof-stats"></div>
+            <div class="prof-foot"><span id="prof-since"></span><button class="prof-next" id="prof-next"></button></div>
+            <div class="prof-btns"><button class="btn small" id="prof-skins" data-i18n="prof.skins">Skins</button></div>
+          </div>
+          <div class="prof-page hidden" data-pp="ranks">
+            <div class="rk-act" id="rk-act"></div>
+            <div class="rk-ladder" id="rk-ladder"></div>
+            <div class="rk-detail" id="rk-detail"></div>
+          </div>
+          <div class="skin-msg" id="prof-msg"></div>
+        </div>
+      </div>
+      <div class="menu"><button class="btn" id="btn-profile-back" data-i18n="options.done">Done</button></div>
+    </div>
+
+    <!-- Shop (1.0.3) -->
+    <div id="shop" class="screen dirt hidden">
+      <div class="shop-head">
+        <h2 data-i18n="shop.title">Shop</h2>
+        <div class="shop-bal"><i class="mur-ic"></i><b id="shop-bal">0</b><span class="dim" data-i18n="shop.cur">murites</span></div>
+        <div class="shop-bal hw-only cbal"><i class="candy-ic"></i><b id="shop-cbal">0</b><span class="dim" data-i18n="shop.candy">candies</span><button class="btn small" id="shop-swap" data-i18n="shop.swap">Exchange</button></div>
+        <div class="shop-worn"><span data-i18n="shop.worn">Worn</span> <b id="shop-worn">0/3</b></div>
+        <button class="btn small hidden" id="shop-daily"></button><button class="btn small cs-open" id="shop-cases" data-i18n="cs.btn">🎁 Cases</button>
+        <div class="shop-earn"><i class="mur-ic"></i> <span data-i18n="shop.earn">+5 for a BedWars win</span><span class="hw-only"> · <i class="candy-ic"></i> <span data-i18n="shop.earnHw">+15 candies</span></span></div>
+      </div>
+      <div class="shop-modal hidden" id="shop-swapbox"><div class="panel sw-panel">
+        <h3><i class="candy-ic"></i> <span data-i18n="shop.swapT">Candy exchange</span></h3>
+        <div class="dim sw-note" id="sw-note"></div>
+        <div class="sw-row"><input id="sw-in" type="number" min="1" max="100000" value="10" inputmode="numeric" /><i class="mur-ic"></i><span class="sw-ar">→</span><b id="sw-in-r">30</b><i class="candy-ic"></i><button class="btn small" id="sw-in-b" data-i18n="shop.swapGo">Exchange</button></div>
+        <div class="sw-row"><input id="sw-out" type="number" min="4" step="4" max="1000000" value="40" inputmode="numeric" /><i class="candy-ic"></i><span class="sw-ar">→</span><b id="sw-out-r">10</b><i class="mur-ic"></i><button class="btn small" id="sw-out-b" data-i18n="shop.swapGo">Exchange</button></div>
+        <div class="skin-msg" id="sw-msg"></div>
+        <div class="shop-modal-btns"><button class="btn small" id="sw-close" data-i18n="options.done">Done</button></div>
+      </div></div>
+      <div class="shop-wrap">
+        <div class="panel shop-list">
+          <div class="shop-tools"><input id="shop-q" type="search" maxlength="40" spellcheck="false" autocomplete="off" data-i18n-ph="shop.search" placeholder="Search" /><button class="btn small" id="shop-sort"></button></div>
+          <div class="shop-cats" id="shop-cats"></div>
+          <div class="shop-grid" id="shop-grid"></div>
+          <div class="dim shop-empty hidden" id="shop-empty" data-i18n="shop.none">Nothing found</div>
+        </div>
+        <div class="panel shop-detail" id="shop-detail">
+          <div class="shop-view" id="shop-view"><div class="shop-view-btns"><button class="btn small" id="shop-turn" data-i18n="shop.turn">Turn</button><button class="btn small" id="shop-flap" data-i18n="shop.flap">Flap</button></div></div>
+          <div class="shop-name" id="shop-name"></div>
+          <div class="shop-slot" id="shop-slot"></div>
+          <div class="shop-desc" id="shop-desc"></div>
+          <div class="shop-price"><i class="mur-ic" id="shop-price-ic"></i><b id="shop-price"></b></div>
+          <div class="shop-req hidden" id="shop-req"></div>
+          <button class="btn" id="shop-act"></button>
+          <div class="skin-msg" id="shop-msg"></div>
+        </div>
+      </div>
+      <div class="menu"><button class="btn" id="btn-shop-back" data-i18n="options.done">Done</button></div>
+    </div>
+
+    <!-- Multiplayer -->
+    <div id="multi" class="screen dirt hidden">
+      <h2><span data-i18n="bm.surv">Survival servers</span> <span class="betatag yay" data-i18n="sv.yayTag">OPEN!</span></h2>
+      <div class="sv-yay" data-i18n="sv.yay">We opened them, hooray! 🎉</div>
+      <div class="sv-wrap">
+        <section class="sv-col">
+          <div class="sv-h"><b data-i18n="sv.off">Official server</b></div>
+          <div id="sv-off" class="sv-list"></div>
+          <div class="sv-h"><b data-i18n="sv.recent">Recent servers</b></div>
+          <div id="sv-recent" class="sv-list"></div>
+        </section>
+        <section class="sv-col panel">
+          <div class="sv-h"><b data-i18n="sv.byAddr">Join by address</b></div>
+          <div class="nick-line"><span data-i18n="multi.nick">Nickname</span><span>:</span> <b class="my-nick"></b> <span class="dim" data-i18n="auth.nickWhere">(change it in Settings)</span></div>
+          <label for="m-addr" data-i18n="multi.address">Server address</label>
+          <input id="m-addr" type="text" maxlength="80" placeholder="my-server-ab12.cubemoor.host" spellcheck="false" autocomplete="off" autocapitalize="off" />
+          <label for="m-port" data-i18n="multi.port">Port</label>
+          <input id="m-port" type="text" inputmode="numeric" maxlength="5" placeholder="25565" spellcheck="false" autocomplete="off" />
+          <div class="dim sv-tip" data-i18n="sv.tip">Tip: you can paste the whole address with the port, like name-ab12.cubemoor.host:27744</div>
+          <div id="m-status" class="dim">&nbsp;</div>
+          <button class="btn" id="btn-m-done" data-i18n="sv.join">Join</button>
+        </section>
+      </div>
+      <div class="menu">
+        <button class="btn modes-btn" id="btn-m-modes"><i data-pix="bed"></i><span data-i18n="modes.btn">Game modes</span></button>
+        <button class="btn" id="btn-m-back" data-i18n="options.done">Done</button>
+      </div>
+    </div>
+
+    <!-- Online Beta: the one shared server -->
+    <div id="online" class="screen dirt hidden">
+      <h2><span id="ob-title">Онлайн</span> <span class="betatag yay">BETA</span></h2>
+      <div class="ob-card">
+        <div class="ob-head"><b id="ob-name">Cubemoor</b><span class="sv-pill on" id="ob-pill">●</span></div>
+        <p class="ob-desc" id="ob-desc"></p>
+        <div class="ob-stats"><div><i id="ob-n">…</i><span id="ob-nl"></span></div><div><i>⛏</i><span id="ob-ml"></span></div><div><i>🌍</i><span id="ob-wl"></span></div></div>
+        <div class="nick-line"><span id="ob-nick-l"></span><span>:</span> <b class="my-nick"></b></div>
+        <div id="ob-status" class="dim">&nbsp;</div>
+        <button class="btn ob-play" id="ob-play"><span id="ob-play-l">Играть</span></button>
+      </div>
+      <div class="menu"><button class="btn" id="btn-online-back" data-i18n="options.done">Done</button></div>
+    </div>
+
+    <!-- Game modes -->
+    <div id="modes" class="screen dirt hidden">
+      <h2 data-i18n="modes.title">Game modes</h2>
+      <div class="mode-card pn-card hw-only">
+        <div class="mc-ic"><i data-pix="pumpkin"></i></div>
+        <div class="mc-main">
+          <div class="mc-t"><span data-i18n="pn.name">Pumpkin Night</span> <span class="betatag pn">HALLOWEEN</span></div>
+          <div class="mc-d" data-i18n="pn.desc">A foggy village at midnight.</div>
+          <div class="mc-row nick-line"><span data-i18n="multi.nick">Nickname</span><span>:</span> <b class="my-nick"></b></div>
+          <div id="pn-status" class="dim">&nbsp;</div>
+        </div>
+        <button class="btn mc-play" id="btn-pn-play" data-i18n="bw.play">Play</button>
+      </div>
+      <div class="mode-card sh-card">
+        <div class="mc-ic"><i data-pix="shfire"></i></div>
+        <div class="mc-main">
+          <div class="mc-t"><span data-i18n="sh.name">Shooter</span> <span class="betatag" data-i18n="sh.tag">NEW</span></div>
+          <div class="mc-d" data-i18n="sh.desc">Everyone for themselves in a big city.</div>
+          <div class="mc-row nick-line"><span data-i18n="multi.nick">Nickname</span><span>:</span> <b class="my-nick"></b></div>
+          <div id="sh-status" class="dim">&nbsp;</div>
+        </div>
+        <button class="btn mc-play" id="btn-sh-play" data-i18n="bw.play">Play</button>
+      </div>
+      <div class="mode-card gr-card">
+        <div class="mc-ic"><i data-pix="granny"></i></div>
+        <div class="mc-main">
+          <div class="mc-t"><span data-i18n="gr.name">Granny's Dark Forest</span> <span class="betatag gr" data-i18n="gr.tag">HORROR</span></div>
+          <div class="mc-d" data-i18n="gr.desc">A huge foggy forest at night.</div>
+          <div class="mc-row nick-line"><span data-i18n="multi.nick">Nickname</span><span>:</span> <b class="my-nick"></b></div>
+          <div id="gr-status" class="dim">&nbsp;</div>
+        </div>
+        <button class="btn mc-play" id="btn-gr-play" data-i18n="bw.play">Play</button>
+      </div>
+      <div class="mode-card hg-card">
+        <div class="mc-ic"><i data-pix="hg"></i></div>
+        <div class="mc-main">
+          <div class="mc-t"><span data-i18n="hg.name">Hunger Games</span> <span class="betatag">NEW</span></div>
+          <div class="mc-d" data-i18n="hg.desc">Up to 24 tributes in a big wild world. Run from the cornucopia or fight for its chests, loot, survive the night and the closing border. One life, the last one wins.</div>
+          <div class="mc-row nick-line"><span data-i18n="multi.nick">Nickname</span><span>:</span> <b class="my-nick"></b></div>
+          <div id="hg-status" class="dim">&nbsp;</div>
+        </div>
+        <button class="btn mc-play" id="btn-hg-play" data-i18n="bw.play">Play</button>
+      </div>
+      <div class="mode-card">
+        <div class="mc-ic"><i data-pix="bed"></i></div>
+        <div class="mc-main">
+          <div class="mc-t">BedWars <span class="betatag">BETA</span></div>
+          <div class="mc-d" data-i18n="bw.desc">Protect your bed, break the others. 2–8 players, 2–4 teams.</div>
+          <div class="mc-row nick-line"><span data-i18n="multi.nick">Nickname</span><span>:</span> <b class="my-nick"></b></div>
+          <div id="bw-status" class="dim">&nbsp;</div>
+        </div>
+        <button class="btn mc-play" id="btn-bw-play" data-i18n="bw.play">Play</button>
+      </div>
+      <div class="mode-card sw-card">
+        <div class="mc-ic"><i data-pix="island"></i></div>
+        <div class="mc-main">
+          <div class="mc-t">SkyWars</div>
+          <div class="mc-d" data-i18n="sw.desc">Everyone on an own sky island with a chest. Loot, bridge to the others and knock them into the void. One life, the last one wins. 2–8 players.</div>
+          <div class="mc-row nick-line"><span data-i18n="multi.nick">Nickname</span><span>:</span> <b class="my-nick"></b></div>
+          <div id="sw-status" class="dim">&nbsp;</div>
+        </div>
+        <button class="btn mc-play" id="btn-sw-play" data-i18n="bw.play">Play</button>
+      </div>
+      <div class="mode-card lv-card">
+        <div class="mc-ic" id="lv-ic"></div>
+        <div class="mc-main">
+          <div class="mc-t"><span data-i18n="lv.name">Rising Lava</span></div>
+          <div class="mc-d" data-i18n="lv.desc">An island in a lava lake. 3 minutes to gather and craft, then the lava rises. Last one alive wins.</div>
+          <div class="mc-row nick-line"><span data-i18n="multi.nick">Nickname</span><span>:</span> <b class="my-nick"></b></div>
+          <div id="lv-status" class="dim">&nbsp;</div>
+        </div>
+        <button class="btn mc-play" id="btn-lv-play" data-i18n="bw.play">Play</button>
+      </div>
+      <div class="mode-card sp-card">
+        <div class="mc-ic"><i data-pix="use"></i></div>
+        <div class="mc-main">
+          <div class="mc-t"><span data-i18n="menu.single">Singleplayer</span> <span class="betatag off" data-i18n="bm.offline">Offline</span></div>
+          <div class="mc-d" data-i18n="bm.spDesc">Your own world: build, mine and survive alone. Works without the internet.</div>
+        </div>
+        <button class="btn mc-play" id="btn-sp-play" data-i18n="bw.play">Play</button>
+      </div>
+      <div class="mode-card sv-card">
+        <div class="mc-ic"><i data-pix="users"></i></div>
+        <div class="mc-main">
+          <div class="mc-t"><span data-i18n="bm.surv">Survival servers</span> <span class="betatag yay" data-i18n="sv.yayTag">OPEN!</span></div>
+          <div class="mc-d" data-i18n="bm.svDesc">Create your own free server or join a friend's one.</div>
+          <div class="sv-yay sm" data-i18n="sv.yay">We opened them, hooray! 🎉</div>
+        </div>
+        <button class="btn mc-play" id="btn-sv-play" data-i18n="bw.play">Play</button>
+      </div>
+      <div class="menu"><button class="btn" id="btn-modes-back" data-i18n="options.done">Done</button></div>
+    </div>
+
+    <!-- BedWars matchmaking -->
+    <div id="bwq" class="screen dirt hidden">
+      <div class="bwq-anim"><i></i><i></i><i></i><i></i></div>
+      <h2 id="bwq-title" data-i18n="bw.searching">Looking for players</h2>
+      <div id="bwq-count" class="bwq-count"></div>
+      <div id="bwq-names" class="bwq-names"></div>
+      <div id="bwq-cd" class="dim"></div>
+      <div class="menu"><button class="btn" id="btn-bwq-cancel" data-i18n="worlds.cancel">Cancel</button></div>
+    </div>
+
+    <!-- Singleplayer: the Minecraft "Select World" screen -->
+    <div id="worlds" class="screen dirt hidden">
+      <h2 data-i18n="worlds.title">Select World</h2>
+      <div class="panel wide w-panel">
+        <div class="w-list">
+          <div id="save-info" class="w-entry"></div>
+        </div>
+        <div class="w-new">
+          <label><span data-i18n="worlds.seed">Seed for the world generator</span> <span class="dim" data-i18n="worlds.seedHint">(leave blank for a random seed)</span></label>
+          <input id="seed" type="text" maxlength="24" placeholder="e.g. 12345 or beta" data-i18n-ph="worlds.seedPh" spellcheck="false" />
+        </div>
+      </div>
+      <div class="menu">
+        <button class="btn" id="btn-continue" data-i18n="worlds.continue">Play Selected World</button>
+        <div class="w-row">
+          <button class="btn" id="btn-new" data-i18n="worlds.new">Create New World</button>
+          <button class="btn" id="btn-mode">Game Mode</button>
+        </div>
+        <button class="btn" id="btn-worlds-back" data-i18n="worlds.cancel">Cancel</button>
+      </div>
+    </div>
+
+    <!-- Options -->
+    <div id="options" class="screen dirt hidden">
+      <h2 data-i18n="menu.options">Options</h2>
+      <div class="opt-tabs">
+        <button class="otab on" data-tab="video"><i data-pix="gfx"></i><span data-i18n="opt.tab.video">Graphics</span></button>
+        <button class="otab" data-tab="sound"><i data-pix="snd"></i><span data-i18n="opt.h.sound">Sound</span></button>
+        <button class="otab" data-tab="ctl"><i data-pix="ctl"></i><span data-i18n="opt.h.ctl">Controls</span></button>
+        <button class="otab" data-tab="screen"><i data-pix="scr"></i><span data-i18n="opt.h.screen">Screen</span></button>
+      </div>
+      <div class="opt-body">
+        <div class="opage on" data-page="video">
+          <div class="orow wide2"><span data-i18n="opt.preset">Quick setup</span><div class="langs"><button class="btn small" id="o-pre-fast" data-i18n="opt.preFast">Phone (fast)</button><button class="btn small" id="o-pre-nice" data-i18n="opt.preNice">PC (nice)</button></div></div>
+          <div class="orow col"><div class="ol"><span data-i18n="options.rd"></span><b id="o-rd-v"></b></div><div class="rng"><button class="stp" data-for="o-rd" data-d="-1" aria-label="-">-</button><input type="range" id="o-rd" min="2" max="14" step="1" /><button class="stp" data-for="o-rd" data-d="1" aria-label="+">+</button></div></div>
+          <div class="orow col"><div class="ol"><span data-i18n="opt.res"></span><b id="o-res-v"></b></div><div class="rng"><button class="stp" data-for="o-res" data-d="-1" aria-label="-">-</button><input type="range" id="o-res" min="40" max="100" step="5" /><button class="stp" data-for="o-res" data-d="1" aria-label="+">+</button></div></div>
+          <div class="orow col"><div class="ol"><span data-i18n="options.fov"></span><b id="o-fov-v"></b></div><div class="rng"><button class="stp" data-for="o-fov" data-d="-1" aria-label="-">-</button><input type="range" id="o-fov" min="50" max="110" step="1" /><button class="stp" data-for="o-fov" data-d="1" aria-label="+">+</button></div></div>
+          <div class="orow"><span data-i18n="opt.fpsCap"></span><button class="btn small" id="o-fpscap"></button></div>
+          <div class="orow"><span data-i18n="opt.autoPerf"></span><button class="sw" id="o-autoperf"></button></div>
+          <div class="orow"><span data-i18n="options.clouds"></span><button class="sw" id="o-clouds"></button></div>
+          <div class="orow"><span data-i18n="opt.bob"></span><button class="sw" id="o-bob"></button></div>
+          <div class="orow"><span data-i18n="options.fps"></span><button class="sw" id="o-fps"></button></div>
+          <div class="orow"><span data-i18n="opt.ping"></span><button class="sw" id="o-ping"></button></div>
+        </div>
+        <div class="opage" data-page="sound">
+          <div class="orow col"><div class="ol"><span data-i18n="options.vol"></span><b id="o-vol-v"></b></div><div class="rng"><button class="stp" data-for="o-vol" data-d="-1" aria-label="-">-</button><input type="range" id="o-vol" min="0" max="100" step="5" /><button class="stp" data-for="o-vol" data-d="1" aria-label="+">+</button></div></div>
+          <div class="orow"><span data-i18n="gr.scareOpt"></span><button class="sw" id="o-scare"></button></div>
+          <small class="ny-credit">♫ Winter Chimes · Kevin MacLeod (incompetech.com) · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></small>
+          <div class="orow col"><div class="ol"><span data-i18n="opt.music"></span><b id="o-music-v"></b></div><div class="rng"><button class="stp" data-for="o-music" data-d="-1" aria-label="-">-</button><input type="range" id="o-music" min="0" max="100" step="5" /><button class="stp" data-for="o-music" data-d="1" aria-label="+">+</button></div></div>
+          <div class="orow wide2" style="display:block;padding:10px;line-height:1.25;font-size:17px">♫ <a href="https://incompetech.com/music/royalty-free/mp3-royaltyfree/Dreams%20Become%20Real.mp3" target="_blank" rel="noopener" style="color:#d3f4ac">Dreams Become Real</a> · Kevin MacLeod (incompetech.com) · <a style="color:#d3f4ac" href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> · Intro edit: excerpt, fades, gain.</div>
+        </div>
+        <div class="opage" data-page="ctl">
+          <button class="btn control-link" id="o-bind" data-i18n="ui.keys"></button>
+          <div class="orow only-touch"><span data-i18n="ui.lefty"></span><button class="sw" id="o-lefty"></button></div>
+          <div class="orow"><span data-i18n="ui.run"></span><button class="sw" id="o-run"></button></div>
+          <div class="orow"><span data-i18n="ui.jump"></span><button class="sw" id="o-jump"></button></div>
+          <div class="orow only-kb"><span data-i18n="ui.invert"></span><button class="sw" id="o-invert"></button></div>
+          <div class="orow col"><div class="ol"><span data-i18n="opt.tsens"></span><b id="o-tsens-v"></b></div><div class="rng"><button class="stp" data-for="o-tsens" data-d="-1" aria-label="-">-</button><input type="range" id="o-tsens" min="20" max="300" step="10" /><button class="stp" data-for="o-tsens" data-d="1" aria-label="+">+</button></div></div>
+          <div class="orow col"><div class="ol"><span data-i18n="opt.tbtn"></span><b id="o-tbtn-v"></b></div><div class="rng"><button class="stp" data-for="o-tbtn" data-d="-1" aria-label="-">-</button><input type="range" id="o-tbtn" min="70" max="150" step="5" /><button class="stp" data-for="o-tbtn" data-d="1" aria-label="+">+</button></div></div>
+          <div class="orow col only-kb"><div class="ol"><span data-i18n="options.sens"></span><b id="o-sens-v"></b></div><div class="rng"><button class="stp" data-for="o-sens" data-d="-1" aria-label="-">-</button><input type="range" id="o-sens" min="20" max="250" step="5" /><button class="stp" data-for="o-sens" data-d="1" aria-label="+">+</button></div></div>
+          <div class="orow wide2"><span data-i18n="opt.view">Camera view (F5)</span><div class="langs" id="o-view"><button class="btn small" data-v="0" data-i18n="view.0">1st person</button><button class="btn small" data-v="1" data-i18n="view.1">2nd person</button><button class="btn small" data-v="2" data-i18n="view.2">3rd person</button></div></div>
+          <div class="orow"><span data-i18n="opt.tact"></span><button class="sw" id="o-tact"></button></div>
+          <div class="orow only-touch"><span data-i18n="opt.tpad"></span><button class="btn small" id="o-tpad"></button></div>
+          <div class="orow only-touch"><span data-i18n="opt.tlayout"></span><button class="btn small" id="o-tlayout" data-i18n="opt.tl.open">Customize</button></div>
+          <div class="orow"><span data-i18n="opt.vibe"></span><button class="sw" id="o-vibe"></button></div>
+        </div>
+        <div class="opage" data-page="screen">
+          <div class="orow"><span data-i18n="opt.afs"></span><button class="sw" id="o-afs"></button></div>
+          <div class="orow"><span data-i18n="touch.fs"></span><button class="btn small" id="o-fsnow"></button></div>
+          <div class="orow wide2"><span data-i18n="options.lang">Language</span><div class="langs" id="o-lang"><button class="btn small" data-lang="en">English</button><button class="btn small" data-lang="ru">Русский</button></div></div>
+        </div>
+      </div>
+      <div class="menu"><button class="btn" id="btn-options-back" data-i18n="options.done">Done</button></div>
+    </div>
+
+    <!-- Updates list -->
+    <div id="updates" class="screen dirt hidden">
+      <h2 data-i18n="upd.title">Updates</h2>
+      <div class="panel" id="upd-list"></div>
+      <div class="menu"><button class="btn" id="btn-updates-back" data-i18n="options.done">Done</button></div>
+    </div>
+
+    <!-- Controls -->
+    <div id="controls" class="screen dirt hidden">
+      <h2 data-i18n="ctl.title">Controls</h2>
+      <div class="panel wide">
+        <div id="binding-box" class="only-kb">
+          <div id="bind-tip" role="status" data-i18n="ui.hint"></div>
+          <div id="bind-grid"></div>
+          <button class="btn" id="bind-reset" data-i18n="ui.reset"></button>
+        </div>
+        <table id="ctl-tc">
+          <tr><td data-i18n="tc.stick.k">Left thumb</td><td data-i18n="tc.stick">Stick: walk (push to the edge to sprint)</td></tr>
+          <tr><td data-i18n="tc.look.k">Right side: drag</td><td data-i18n="tc.look">Look around</td></tr>
+          <tr><td data-i18n="tc.tap.k">Right side: tap</td><td data-i18n="tc.tap">Place, use, open, eat, attack, trade</td></tr>
+          <tr><td data-i18n="tc.hold.k">Right side: hold</td><td data-i18n="tc.hold">Mine a block / keep attacking / draw a bow</td></tr>
+          <tr><td data-i18n="tc.jump.k">Big button</td><td data-i18n="tc.jump">Jump, swim up, fly up (double tap: fly in creative)</td></tr>
+          <tr><td data-i18n="tc.sneak.k">Arrow button</td><td data-i18n="tc.sneak">Sneak (toggle) / fly down (hold)</td></tr>
+          <tr><td data-i18n="tc.hot.k">Bottom bar</td><td data-i18n="tc.hot">Tap a slot to select it</td></tr>
+          <tr><td data-i18n="tc.act.k">Red / blue buttons</td><td data-i18n="tc.act">Hold red: mine / attack. Blue: place / use</td></tr>
+          <tr><td data-i18n="tc.top.k">Top buttons</td><td data-i18n="tc.top">Players, chat, inventory, pause</td></tr>
+          <tr><td data-i18n="tc.inv.k">Inventory: long press</td><td data-i18n="tc.inv">Right click (split stack, put one)</td></tr>
+          <tr><td data-i18n="tc.step.k">Walking into a block</td><td data-i18n="tc.step">You hop up one-block steps automatically</td></tr>
+        </table>
+        <table id="ctl-kb">
+          <tr><td data-i18n="ctl.move.k">W A S D</td><td data-i18n="ctl.move">Move</td></tr>
+          <tr><td data-i18n="ctl.jump.k">Space</td><td data-i18n="ctl.jump">Jump / swim up</td></tr>
+          <tr><td data-i18n="ctl.fly.k">Space ×2 or F</td><td data-i18n="ctl.fly">Fly (creative)</td></tr>
+          <tr><td data-i18n="ctl.sneak.k">Shift</td><td data-i18n="ctl.sneak">Sneak / fly down</td></tr>
+          <tr><td data-i18n="ctl.sprint.k">W ×2</td><td data-i18n="ctl.sprint">Sprint</td></tr>
+          <tr><td data-i18n="ctl.lmb.k">Left click</td><td data-i18n="ctl.lmb">Break block / attack</td></tr>
+          <tr><td data-i18n="ctl.rmb.k">Right click</td><td data-i18n="ctl.rmb">Place, use, eat, open table / furnace / chest</td></tr>
+          <tr><td data-i18n="ctl.srmb.k">Shift + right click</td><td data-i18n="ctl.srmb">Place a block against a table / chest</td></tr>
+          <tr><td data-i18n="ctl.tnt.k">Right click TNT with flint and steel</td><td data-i18n="ctl.tnt">Light the fuse</td></tr>
+          <tr><td data-i18n="ctl.hoe.k">Hoe + right click grass / dirt</td><td data-i18n="ctl.hoe">Make farmland (plant seeds on it, water nearby helps)</td></tr>
+          <tr><td data-i18n="ctl.bow.k">Hold right click with a bow</td><td data-i18n="ctl.bow">Draw, release to shoot (needs arrows)</td></tr>
+          <tr><td data-i18n="ctl.bed.k">Right click a bed at night</td><td data-i18n="ctl.bed">Sleep, skip the night, set spawn</td></tr>
+          <tr><td data-i18n="ctl.vil.k">Right click a villager</td><td data-i18n="ctl.vil">Trade (click again to cycle offers)</td></tr>
+          <tr><td data-i18n="ctl.drop.k">Q</td><td data-i18n="ctl.drop">Drop item</td></tr>
+          <tr><td data-i18n="ctl.mid.k">Middle click</td><td data-i18n="ctl.mid">Pick block</td></tr>
+          <tr><td data-i18n="ctl.slot.k">1-9 / wheel</td><td data-i18n="ctl.slot">Select slot</td></tr>
+          <tr><td data-i18n="ctl.inv.k">E</td><td data-i18n="ctl.inv">Inventory</td></tr>
+          <tr><td data-i18n="ctl.mine.k">Hold left click</td><td data-i18n="ctl.mine">Mine (survival)</td></tr>
+          <tr><td data-i18n="ctl.dbg.k">F3</td><td data-i18n="ctl.dbg">Debug info</td></tr>
+          <tr><td data-i18n="ctl.esc.k">Esc</td><td data-i18n="ctl.esc">Pause</td></tr>
+        </table>
+      </div>
+      <div class="menu"><button class="btn" id="btn-controls-back" data-i18n="options.done">Done</button></div>
+    </div>
+
+    <!-- Pause -->
+    <div id="pause" class="screen dim-bg hidden">
+      <h2 data-i18n="pause.title">Game Menu</h2>
+      <div class="menu">
+        <button class="btn" id="btn-resume" data-i18n="pause.resume">Back to Game</button>
+        <button class="btn hidden" id="btn-time"></button>
+        <button class="btn only-touch" id="btn-fs" data-i18n="touch.fs">Fullscreen</button>
+        <button class="btn hidden cheat-open" id="btn-cheat">🛠 Чит-меню</button>
+        <button class="btn hidden" id="btn-voice" data-i18n="vc.title">Voice chat</button>
+        <button class="btn" id="pause-controls" data-i18n="menu.controls"></button>
+        <button class="btn" id="btn-pause-options" data-i18n="menu.options">Options</button>
+        <button class="btn" id="btn-quit" data-i18n="pause.quit">Save and Quit to Title</button>
+      </div>
+      <div id="vc-panel" class="hidden">
+        <div class="panel vc-box">
+          <div class="ch-head"><b data-i18n="vc.title">Voice chat</b><button class="btn small" id="vc-x">X</button></div>
+          <div class="vc-row2">
+            <button class="btn vc-big" id="vc-p-mic"><i data-pix="micx"></i><span></span></button>
+            <button class="btn vc-big" id="vc-p-spk"><i data-pix="spk"></i><span></span></button>
+          </div>
+          <div class="vc-meter"><i id="vc-meter"></i><s id="vc-thr-mark"></s></div>
+          <div class="dim vc-hint" id="vc-hint"></div>
+          <div class="orow"><span data-i18n="vc.mode">How to talk</span><div class="langs" id="vc-mode">
+            <button class="btn small" data-m="toggle" data-i18n="vc.mToggle">Press = on / off</button><button class="btn small" data-m="ptt" data-i18n="vc.mPtt">Hold to talk</button>
+          </div></div>
+          <div class="orow hidden" id="vc-team-row"><span data-i18n="vc.who">Who hears me</span><div class="langs" id="vc-team">
+            <button class="btn small" data-t="all" data-i18n="vc.tAll">Everybody</button><button class="btn small" data-t="team" data-i18n="vc.tTeam">Only my team</button>
+          </div></div>
+          <button class="btn" id="vc-test">Check the microphone</button>
+          <div class="orow hidden" id="vc-dev-row"><span data-i18n="vc.dev">Microphone</span><select id="vc-dev"></select></div>
+          <div class="orow col"><div class="ol"><span data-i18n="vc.vol">Voice volume</span><b id="vc-vol-v"></b></div><input type="range" id="vc-vol" min="0" max="200" step="5" /></div>
+          <div class="orow col"><div class="ol"><span data-i18n="vc.gain">Microphone volume</span><b id="vc-gain-v"></b></div><input type="range" id="vc-gain" min="0" max="300" step="10" /></div>
+          <div class="orow col"><div class="ol"><span data-i18n="vc.thr">Activation threshold</span><b id="vc-thr-v"></b></div><input type="range" id="vc-thr" min="0" max="100" step="5" /></div>
+          <div class="orow"><span data-i18n="vc.range">Hear players</span><div class="langs" id="vc-range">
+            <button class="btn small" data-r="near" data-i18n="vc.rNear">Nearby</button><button class="btn small" data-r="far" data-i18n="vc.rFar">Far</button><button class="btn small" data-r="all" data-i18n="vc.rAll">Whole server</button>
+          </div></div>
+          <div class="ch-sub" data-i18n="vc.players">Players</div>
+          <div id="vc-list"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Inventory (built by InventoryUI) -->
+    <div id="inventory" class="screen dim-bg hidden"></div>
+    <div id="bar-row" class="hidden"><div class="bar-t" data-i18n="drink.bar">Drinks</div><div id="bar-btns"></div><div class="bar-h" data-i18n="drink.hint">Hold right click to drink · Shift + right click puts it on a block</div></div>
+    <div id="trade" class="screen dim-bg hidden"></div>
+
+    <!-- 1.0.7: developer cheat menu -->
+    <div id="cheat" class="screen dim-bg hidden">
+      <div class="panel ch-box">
+        <div class="ch-head"><b>🛠 Чит-меню разработчика</b><button class="btn small" id="ch-x">X</button></div>
+        <div class="ch-tg" id="ch-tg"></div>
+        <div class="ch-row" id="ch-act"></div>
+        <div class="ch-sub">Выдать предмет <span class="dim">(клик — стак, правый клик / долгое нажатие — 1 шт.)</span></div>
+        <input id="ch-q" type="search" placeholder="Поиск предмета…" autocomplete="off" spellcheck="false" />
+        <div class="ch-items" id="ch-items"></div>
+        <div class="dim ch-hint">Клавиша <b>`</b> или <b>F8</b> — открыть/закрыть</div>
+      </div>
+    </div>
+
+    <!-- 1.0.7: admin panel -->
+    <div id="admin" class="screen dirt hidden">
+      <h2>Админ-панель</h2>
+      <div class="ad-stats" id="ad-stats"></div>
+      <div class="ad-tabs"><button data-at="pl" class="on">👥 Игроки</button><button data-at="mt">🔧 Тех. работы</button><button data-at="lg">📜 Журнал</button></div>
+      <div class="panel ad-page" data-ap="pl">
+        <div class="ad-tools"><input id="ad-q" type="search" placeholder="Ник, e-mail или ID…" autocomplete="off" spellcheck="false" />
+          <select id="ad-sort"><option value="id">Новые</option><option value="seen">Были недавно</option><option value="bal">Больше муритов</option><option value="rank">Выше ранг</option><option value="ban">Забаненные</option></select></div>
+        <div class="ad-list" id="ad-list"></div>
+      </div>
+      <div class="panel ad-page hidden" data-ap="mt">
+        <div class="ad-mt"><div id="ad-mt-state" class="ad-mt-state"></div>
+          <textarea id="ad-mt-msg" maxlength="300" placeholder="Сообщение игрокам (необязательно): например, «Обновление, вернёмся через 30 минут»"></textarea>
+          <div class="ad-mt-opts" id="ad-mt-opts">
+            <label>На сколько: <select id="ad-mt-min"><option value="0">без срока (выключу сам)</option><option value="15">15 минут</option><option value="30">30 минут</option><option value="60">1 час</option><option value="120">2 часа</option><option value="360">6 часов</option></select></label>
+            <label><input type="checkbox" id="ad-mt-kick" checked /> Сразу отключить всех игроков с серверов и из матчей (кроме разработчиков)</label>
+          </div>
+          <div class="ad-mt-row"><button class="btn" id="ad-mt-btn"></button><button class="btn hidden" id="ad-mt-save">💾 Сохранить сообщение</button></div>
+          <div class="dim">Пока тех. работы включены, играть могут только админы (разработчики). Остальные видят экран тех. работ с твоим сообщением и обратным отсчётом, новые входы на серверы и в матчи отклоняются. Если задан срок — игра откроется сама.</div></div>
+      </div>
+      <div class="panel ad-page hidden" data-ap="lg"><div class="ad-log" id="ad-log"></div></div>
+      <div class="skin-msg" id="ad-msg"></div>
+      <div class="menu"><button class="btn" id="btn-admin-back" data-i18n="options.done">Done</button></div>
+      <div class="ad-modal hidden" id="ad-pm"><div class="panel ad-pm-box" id="ad-pm-box"></div></div>
+    </div>
+
+    <!-- 1.0.7: maintenance / ban overlays (above everything) -->
+    <div id="maint" class="gate hidden">
+      <div class="gate-box">
+        <div class="gate-ic">🔧</div>
+        <h2 data-i18n="mt.title">Maintenance</h2>
+        <p data-i18n="mt.text">The game is being updated. Come back a bit later!</p>
+        <p class="gate-msg" id="mt-msg"></p>
+        <p class="gate-until hidden" id="mt-until"></p>
+        <div class="gate-btns"><button class="btn" id="mt-retry" data-i18n="mt.retry">Check again</button><button class="btn" id="mt-login" data-i18n="mt.login">Log in (admins)</button></div>
+      </div>
+    </div>
+    <div id="banned" class="gate hidden">
+      <div class="gate-box">
+        <div class="gate-ic">⛔</div>
+        <h2 data-i18n="ban.title">Account blocked</h2>
+        <p data-i18n="ban.text">This account was blocked by the administration.</p>
+        <p class="gate-msg" id="ban-reason"></p>
+        <div class="gate-btns"><button class="btn" id="ban-out" data-i18n="ban.out">Log out</button></div>
+      </div>
+    </div>
+
+    <!-- Death -->
+    <div id="death" class="screen hidden">
+      <h2 data-i18n="death.title">You died!</h2>
+      <div class="dim" id="death-sub" data-i18n="death.sub">Your items were left where you fell.</div>
+      <div class="menu">
+        <button class="btn" id="btn-respawn" data-i18n="death.respawn">Respawn</button>
+        <button class="btn" id="btn-death-title" data-i18n="death.title2">Title Screen</button>
+      </div>
+    </div>
+
+    <!-- Loading -->
+    <div id="loading" class="screen dirt hidden">
+      <h2 id="loading-title" data-i18n="loading.title">Loading level</h2>
+      <div class="bar"><div id="bar-fill"></div></div>
+      <div id="loading-sub" class="dim" data-i18n="loading.sub">Building terrain</div>
+    </div>
+
+    <!-- old-browser / no-WebGL2 notice (classic script: also runs where ES modules are not supported) -->
+    <div id="oldbrowser" style="display:none;position:fixed;inset:0;z-index:99999;background:#1b1b1b;color:#eee;font:16px/1.5 Arial,sans-serif;padding:24px;overflow:auto"></div>
+    <script>
+      (function () {
+        var ru = /^(ru|uk|be|kk)/i.test(navigator.language || '');
+        function show(reason) {
+          var el = document.getElementById('oldbrowser');
+          if (!el || el.style.display === 'block') return;
+          el.style.display = 'block';
+          el.innerHTML = ru
+            ? '<h2 style="margin-top:0">Cubemoor не может запуститься в этом браузере</h2><p>Причина: ' + reason + '</p>' +
+              '<p><b>Windows 7 / 8.1:</b> установите <b>Google Chrome 109</b> (последняя версия для Windows 7), <b>Firefox ESR 115</b> или <b>Supermium</b> (современный Chromium для Windows 7).</p>' +
+              '<p>Проверьте, что включено <b>аппаратное ускорение</b> (Настройки → Система) и обновлены драйверы видеокарты. Откройте <code>chrome://gpu</code> — пункт WebGL2 должен быть «Hardware accelerated».</p>' +
+              '<p>Если сайт не открывается или пишет «ошибка соединения» / «подключение не защищено» — обновите корневые сертификаты Windows (обновление KB4474419 и KB3004394) или используйте Firefox ESR 115: у него свои сертификаты.</p>'
+            : '<h2 style="margin-top:0">Cubemoor cannot start in this browser</h2><p>Reason: ' + reason + '</p>' +
+              '<p><b>Windows 7 / 8.1:</b> install <b>Google Chrome 109</b> (the last version for Windows 7), <b>Firefox ESR 115</b> or <b>Supermium</b> (a modern Chromium build for Windows 7).</p>' +
+              '<p>Make sure <b>hardware acceleration</b> is on and your graphics driver is up to date. Open <code>chrome://gpu</code>: WebGL2 must say "Hardware accelerated".</p>' +
+              '<p>If the site does not open at all or shows a certificate / connection error, update the Windows root certificates (KB4474419, KB3004394) or use Firefox ESR 115, which ships its own certificates.</p>';
+        }
+        window.__cmShowOld = show;
+        var c = document.createElement('canvas');
+        var gl = null;
+        try { gl = c.getContext('webgl2'); } catch (e) { gl = null; }
+        if (!('noModule' in HTMLScriptElement.prototype)) show(ru ? 'браузер слишком старый (нет поддержки ES-модулей)' : 'the browser is too old (no ES module support)');
+        else if (!gl) show(ru ? 'нет WebGL 2 (видеокарта/драйвер или выключено аппаратное ускорение)' : 'WebGL 2 is not available (graphics driver or hardware acceleration is off)');
+        // the game sets window.__game when it has started; if it crashed while loading, explain instead of a black screen
+        setTimeout(function () { if (!window.__game) show(ru ? 'игра не загрузилась (ошибка скрипта или сеть оборвала загрузку)' : 'the game failed to load (script error or the download was cut off)'); }, 60000);
+      })();
+    </script>
+    <script type="module" src="/src/main.ts"></script>
+    <div id="ny-veil" hidden role="status"><div><img src="./sleigh.png" alt=""><strong></strong><i></i></div></div>
+  </body>
+</html>

@@ -1,0 +1,7 @@
+node_modules/
+game/dist/
+appwrite/node_modules/
+.env
+.env.local
+*.key
+tools/music-original/
