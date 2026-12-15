@@ -4742,7 +4742,7 @@ let authThen: (() => void) | null = null;
 function openAuth(msg = '') {
   // 1.6.0: the Appwrite build has its own pop-up: only a nickname and a password
   if (awEnabled()) {
-    openAuthPopup({ msg, onDone: (a) => { authDone(a); const f = authThen; authThen = null; f?.(); } });
+    openAuthPopup({ msg, goOnline: !!authThen, onDone: (a) => { authDone(a); const f = authThen; authThen = null; f?.(); } });
     return;
   }
   setAuthTab(getAccount() || localStorage.getItem('cubemoor.hadAcc') ? 'in' : 'reg');
@@ -4793,7 +4793,15 @@ function bootAuth() {
   // 1.1.3: no registration — go straight to the classic menu
   syncNickLines(); syncAccount();
   show('title');
-  void accRefresh().then(() => { syncNickLines(); syncAccount(); }).catch(() => { /* offline */ });
+  void accRefresh().then(() => { syncNickLines(); syncAccount(); offerAccount(); }).catch(() => { offerAccount(); /* offline */ });
+}
+/** 1.6.1: the Appwrite build asks for an account as soon as the site opens (the player can skip it and play alone) */
+function offerAccount() {
+  if (!awEnabled() || getAccount()) return;
+  window.setTimeout(() => {
+    const w = document.getElementById('aw-auth');
+    if (mode === 'title' && !getAccount() && !(w && !w.classList.contains('hidden'))) openAuth('');
+  }, 900);
 }
 // ---- Settings -> Nickname
 function syncAccount() {

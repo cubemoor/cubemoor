@@ -11,7 +11,7 @@ const T = {
     free: 'Ник свободен', taken: 'Этот ник уже занят', checking: 'Проверяем…', bad: 'Только буквы, цифры и _, от 3 до 16',
     goUp: 'Создать аккаунт и играть', goIn: 'Войти и играть', weak: 'Слабый', mid: 'Нормальный', good: 'Хороший', great: 'Отличный',
     done: 'Готово!', hello: (n: string) => `Привет, ${n}!`, doneIn: 'Ты вошёл в аккаунт', doneUp: 'Аккаунт создан', loading: 'Открываем сервер…',
-    close: 'Закрыть', show: 'Показать пароль', haveNo: 'Нет аккаунта? Создай его за 10 секунд', haveYes: 'Уже есть аккаунт? Войди',
+    close: 'Закрыть', skip: 'Пока без аккаунта: играть одному', ready: 'Можно играть', show: 'Показать пароль', haveNo: 'Нет аккаунта? Создай его за 10 секунд', haveYes: 'Уже есть аккаунт? Войди',
     e: { nick: 'Ник: 3–16 символов, буквы, цифры или _', pass: 'Пароль: минимум 6 символов', nick_taken: 'Этот ник уже занят, придумай другой', wrong: 'Неверный ник или пароль', wait: 'Слишком много попыток, подожди пару минут', network: 'Нет связи с сервером, попробуй ещё раз', error: 'Что-то пошло не так, попробуй ещё раз', email: 'Неверный ник', email_taken: 'Такой аккаунт уже есть, нажми «Войти»' },
   },
   en: {
@@ -21,7 +21,7 @@ const T = {
     free: 'Nickname is free', taken: 'This nickname is taken', checking: 'Checking…', bad: 'Letters, digits and _ only, 3 to 16',
     goUp: 'Create account and play', goIn: 'Log in and play', weak: 'Weak', mid: 'Okay', good: 'Good', great: 'Great',
     done: 'Done!', hello: (n: string) => `Hello, ${n}!`, doneIn: 'You are logged in', doneUp: 'Account created', loading: 'Opening the server…',
-    close: 'Close', show: 'Show password', haveNo: 'No account? Make one in 10 seconds', haveYes: 'Already have one? Log in',
+    close: 'Close', skip: 'Not now: play alone', ready: 'Ready to play', show: 'Show password', haveNo: 'No account? Make one in 10 seconds', haveYes: 'Already have one? Log in',
     e: { nick: 'Nickname: 3-16 characters, letters, digits or _', pass: 'Password: at least 6 characters', nick_taken: 'This nickname is taken, pick another', wrong: 'Wrong nickname or password', wait: 'Too many attempts, wait a couple of minutes', network: 'No connection to the server, try again', error: 'Something went wrong, try again', email: 'Wrong nickname', email_taken: 'This account already exists, press "Log in"' },
   },
 };
@@ -32,8 +32,9 @@ let root: HTMLElement | null = null;
 let mode: 'up' | 'in' = 'up';
 let onDone: ((a: Account) => void) | null = null;
 let busy = false;
+let goOnline = true;
 let checkT = 0, checkSeq = 0;
-let els: { card: HTMLElement; tabs: HTMLElement; ink: HTMLElement; form: HTMLFormElement; nick: HTMLInputElement; pass: HTMLInputElement; nickState: HTMLElement; nickHint: HTMLElement; passHint: HTMLElement; str: HTMLElement; strT: HTMLElement; msg: HTMLElement; go: HTMLButtonElement; goT: HTMLElement; done: HTMLElement; doneN: HTMLElement; doneS: HTMLElement; title: HTMLElement; sub: HTMLElement; swap: HTMLButtonElement; tabUp: HTMLButtonElement; tabIn: HTMLButtonElement; eye: HTMLButtonElement; confetti: HTMLElement; x: HTMLButtonElement } | null = null;
+let els: { card: HTMLElement; tabs: HTMLElement; ink: HTMLElement; form: HTMLFormElement; nick: HTMLInputElement; pass: HTMLInputElement; nickState: HTMLElement; nickHint: HTMLElement; passHint: HTMLElement; str: HTMLElement; strT: HTMLElement; msg: HTMLElement; go: HTMLButtonElement; goT: HTMLElement; done: HTMLElement; doneN: HTMLElement; doneS: HTMLElement; title: HTMLElement; sub: HTMLElement; swap: HTMLButtonElement; skip: HTMLButtonElement; tabUp: HTMLButtonElement; tabIn: HTMLButtonElement; eye: HTMLButtonElement; confetti: HTMLElement; x: HTMLButtonElement } | null = null;
 
 function build() {
   const r = document.createElement('div');
@@ -61,6 +62,7 @@ function build() {
         <div class="awa-msg" role="alert"></div>
         <button class="awa-go" type="submit"><span class="awa-go-t"></span><span class="awa-spin"></span><b class="awa-shine"></b></button>
         <button class="awa-swap" type="button"></button>
+        <button class="awa-skip" type="button"></button>
       </form>
       <div class="awa-done hidden" aria-live="polite">
         <svg viewBox="0 0 52 52" class="awa-check"><circle cx="26" cy="26" r="23"/><path d="M15 27l8 8 15-17"/></svg>
@@ -73,7 +75,7 @@ function build() {
   els = {
     card: q('.awa-card'), tabs: q('.awa-tabs'), ink: q('.awa-ink'), form: q('.awa-form'), nick: q('input[name=username]'), pass: q('input[name=password]'),
     nickState: q('.awa-st'), nickHint: q('.nh'), passHint: q('.ph'), str: q('.awa-str'), strT: q('.awa-str b'), msg: q('.awa-msg'), go: q('.awa-go'), goT: q('.awa-go-t'),
-    done: q('.awa-done'), doneN: q('.awa-dn'), doneS: q('.awa-ds'), title: q('.awa-title'), sub: q('.awa-sub'), swap: q('.awa-swap'),
+    done: q('.awa-done'), doneN: q('.awa-dn'), doneS: q('.awa-ds'), title: q('.awa-title'), sub: q('.awa-sub'), swap: q('.awa-swap'), skip: q('.awa-skip'),
     tabUp: q('[data-m=up]'), tabIn: q('[data-m=in]'), eye: q('.awa-eye'), confetti: q('.awa-conf'), x: q('.awa-x'),
   };
   els.x.onclick = close;
@@ -81,6 +83,7 @@ function build() {
   window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && root && !root.classList.contains('hidden')) { e.stopPropagation(); close(); } }, true);
   els.tabUp.onclick = () => setMode('up'); els.tabIn.onclick = () => setMode('in');
   els.swap.onclick = () => setMode(mode === 'up' ? 'in' : 'up');
+  els.skip.onclick = () => close();
   els.eye.onclick = () => { const on = els!.pass.type === 'password'; els!.pass.type = on ? 'text' : 'password'; els!.eye.classList.toggle('on', on); };
   els.nick.addEventListener('input', onNick);
   els.pass.addEventListener('input', onPass);
@@ -97,6 +100,7 @@ function texts() {
   els.eye.title = l.show; els.x.setAttribute('aria-label', l.close);
   els.goT.textContent = mode === 'up' ? l.goUp : l.goIn;
   els.swap.textContent = mode === 'up' ? l.haveYes : l.haveNo;
+  els.skip.textContent = l.skip;
   els.nickHint.textContent = mode === 'up' ? l.nickHint : '';
   els.passHint.textContent = mode === 'up' ? l.passHint : '';
 }
@@ -181,7 +185,7 @@ function celebrate(a: Account) {
   if (!els || !root) return;
   const l = L();
   els.doneN.textContent = l.hello(a.nick || els.nick.value.trim());
-  els.doneS.textContent = (mode === 'up' ? l.doneUp : l.doneIn) + ' · ' + l.loading;
+  els.doneS.textContent = (mode === 'up' ? l.doneUp : l.doneIn) + ' · ' + (goOnline ? l.loading : l.ready);
   els.card.classList.add('finished');
   els.done.classList.remove('hidden');
   // confetti: little blocks flying out of the middle
@@ -205,10 +209,10 @@ function close(done = false) {
 }
 
 /** open the window; cb runs after the account is created / the player is logged in */
-export function openAuthPopup(opts: { msg?: string; mode?: 'up' | 'in'; onDone: (a: Account) => void }) {
+export function openAuthPopup(opts: { msg?: string; mode?: 'up' | 'in'; goOnline?: boolean; onDone: (a: Account) => void }) {
   if (!root) build();
   if (!els || !root) return;
-  onDone = opts.onDone; busy = false;
+  onDone = opts.onDone; busy = false; goOnline = opts.goOnline !== false;
   els.pass.value = ''; onPass();
   els.card.classList.remove('finished', 'shake'); els.done.classList.add('hidden'); els.confetti.innerHTML = '';
   root.classList.remove('hidden', 'leaving');

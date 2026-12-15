@@ -3387,15 +3387,15 @@ body.winter #title.bm{background:radial-gradient(ellipse at 76% 0,#2fc4b562,tran
 .awa-x { position: absolute; top: 8px; right: 8px; width: 34px; height: 34px; border: 2px solid #000; background: linear-gradient(180deg,#a3a3a3,#737373); color: #fff; font-size: 17px; cursor: pointer; box-shadow: inset 2px 2px 0 rgba(255,255,255,.4), inset -2px -2px 0 rgba(0,0,0,.3); }
 .awa-x:hover { background: linear-gradient(180deg,#d05a5a,#a03030); }
 /* a little spinning grass block */
-.awa-cube { width: 74px; height: 74px; margin: 0 auto 4px; perspective: 400px; }
-.awa-cube > div { position: relative; width: 100%; height: 100%; transform-style: preserve-3d; animation: awaSpin 7s linear infinite; transform: rotateX(-24deg) rotateY(30deg); }
+.awa-cube { width: 100%; height: 96px; margin: 0 auto 6px; perspective: 420px; display: flex; align-items: center; justify-content: center; }
+.awa-cube > div { position: relative; width: 60px; height: 60px; transform-style: preserve-3d; animation: awaSpin 7s linear infinite; transform: rotateX(-24deg) rotateY(30deg); }
 .awa-cube b { position: absolute; inset: 0; border: 2px solid rgba(0,0,0,.55); background: #7a5230; image-rendering: pixelated; }
-.awa-cube .t { background: repeating-conic-gradient(#62d84e 0 25%, #4fb83e 0 50%) 0 0 / 18px 18px; transform: rotateX(90deg) translateZ(37px); }
-.awa-cube .d { background: #5a3a20; transform: rotateX(-90deg) translateZ(37px); }
-.awa-cube .f { transform: translateZ(37px); background: linear-gradient(180deg, #62d84e 0 22%, #7a5230 22%); }
-.awa-cube .b { transform: rotateY(180deg) translateZ(37px); background: linear-gradient(180deg, #55c246 0 22%, #6d4527 22%); }
-.awa-cube .l { transform: rotateY(-90deg) translateZ(37px); background: linear-gradient(180deg, #4fb83e 0 22%, #694224 22%); }
-.awa-cube .r { transform: rotateY(90deg) translateZ(37px); background: linear-gradient(180deg, #58c846 0 22%, #744a2a 22%); }
+.awa-cube .t { background: repeating-conic-gradient(#62d84e 0 25%, #4fb83e 0 50%) 0 0 / 18px 18px; transform: rotateX(90deg) translateZ(30px); }
+.awa-cube .d { background: #5a3a20; transform: rotateX(-90deg) translateZ(30px); }
+.awa-cube .f { transform: translateZ(30px); background: linear-gradient(180deg, #62d84e 0 22%, #7a5230 22%); }
+.awa-cube .b { transform: rotateY(180deg) translateZ(30px); background: linear-gradient(180deg, #55c246 0 22%, #6d4527 22%); }
+.awa-cube .l { transform: rotateY(-90deg) translateZ(30px); background: linear-gradient(180deg, #4fb83e 0 22%, #694224 22%); }
+.awa-cube .r { transform: rotateY(90deg) translateZ(30px); background: linear-gradient(180deg, #58c846 0 22%, #744a2a 22%); }
 @keyframes awaSpin { to { transform: rotateX(-24deg) rotateY(390deg); } }
 .awa-title { margin: 6px 0 2px; font-size: 27px; color: #ffffa0; text-shadow: 2px 2px 0 #3f3f00; line-height: 1.1; }
 .awa-sub { margin: 0 0 12px; font-size: 16px; color: #d6c8b8; line-height: 1.25; }
@@ -3456,3 +3456,6 @@ body.winter #title.bm{background:radial-gradient(ellipse at 76% 0,#2fc4b562,tran
 @keyframes awaConf { 0% { opacity: 1; transform: translate(0,0) rotate(0deg) scale(.4); } 70% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--dx), calc(var(--dy) + 90px)) rotate(var(--r)) scale(1); } }
 @media (max-width: 480px) { .awa-card { padding: 18px 14px 14px; } .awa-title { font-size: 23px; } .awa-f input { font-size: 18px; } }
 @media (prefers-reduced-motion: reduce) { .awa, .awa-card, .awa-bg i, .awa-cube > div, .awa-shine, .awa-conf i { animation: none !important; } .awa-conf i { display: none; } .awa-check circle, .awa-check path { animation: none; stroke-dashoffset: 0; } }
+
+.awa-skip { margin-top: 2px; border: 0; background: none; color: #a89a8a; font: inherit; font-size: 15px; cursor: pointer; text-align: center; padding: 6px; }
+.awa-skip:hover { color: #fff; }
