@@ -51,8 +51,7 @@ export const setTransportPref = (v: TransportPref) => localStorage.setItem('cube
 const PROBE_KEY = 'cubemoor.tprobe';
 let probeP: Promise<boolean> | null = null;
 export function directOk(): Promise<boolean> {
-  // a failed probe is rechecked sooner: one slow check must not keep you on the slow relay
-  try { const c = JSON.parse(localStorage.getItem(PROBE_KEY) || 'null'); if (c && Date.now() - c.at < (c.ok ? 10 * 60_000 : 2 * 60_000)) return Promise.resolve(!!c.ok); } catch { /* */ }
+  try { const c = JSON.parse(localStorage.getItem(PROBE_KEY) || 'null'); if (c && Date.now() - c.at < (c.ok ? 10 * 60_000 : 2 * 60_000)) return Promise.resolve(!!c.ok); } catch { /* */ } // a failed probe is rechecked sooner: one slow check must not keep you on the slow relay
   if (probeP) return probeP;
   const base = apiBases().find((b) => b !== location.origin);
   if (!base) return Promise.resolve(false);
