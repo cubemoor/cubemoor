@@ -544,11 +544,12 @@ export class OnlineSession {
     }
     // skin: when someone joins, when it changes, a few times at the start (BedWars match) and every 30 s
     this.skT += dt;
-    const sk = { ...mySkinNet(), cv: cosVersion(), hat: santaHatOn() ? 1 : 0 }, skSig = `${sk.d ? sk.d.length + sk.d.slice(-40) : '-'}|${sk.sl}|${sk.as}|${sk.ls}|${sk.cv}|${sk.hat}`;
+    // the server only passes known fields on, so the hat rides in the lowest bit of the cosmetics version (cv = version * 2 + hat)
+    const sk = { ...mySkinNet(), cv: cosVersion() * 2 + (santaHatOn() ? 1 : 0) }, skSig = `${sk.d ? sk.d.length + sk.d.slice(-40) : '-'}|${sk.sl}|${sk.as}|${sk.ls}|${sk.cv}`;
     if (force || skSig !== this.skSig || (this.skT >= this.skNext && (this.players.size > 1 || this.skNext < 4))) {
       this.skSig = skSig; this.skT = 0;
       this.skNext = this.skNext < 4 ? this.skNext * 2 + 1 : 30;
-      if (sk.d || sk.sl || sk.as !== 1 || sk.ls !== 1 || sk.cv || sk.hat || force || this.skSent) { this.sendX('skin', sk); this.skSent = true; }
+      if (sk.d || sk.sl || sk.as !== 1 || sk.ls !== 1 || sk.cv || force || this.skSent) { this.sendX('skin', sk); this.skSent = true; }
     }
   }
   swingArm() {
@@ -867,7 +868,7 @@ export class RemotePlayers {
     if (!r) { this.pendingSkin.set(id, m); return; }
     if (r.grn) return; // Granny keeps her own skin
     const cv = Number.isInteger(m.cv) ? m.cv : 0;
-    const hat = m.hat === 1 || m.hat === true;
+    const hat = cv > 0 && (cv & 1) === 1;
     if (cv !== r.cosV || hat !== r.hat) { const first = r.cosV < 0; r.cosV = cv; r.hat = hat; cosOf(r.nick, (c) => { if (this.map.get(id) === r) { r.setCos(r.hat ? { ...c, head: 'hat_santa' } : c); this.retag(r); } }, !first); }
     const sz = [0.8, 1, 1.25];
     const idx = (v: unknown) => (v === 0 || v === 1 || v === 2 ? v : 1);
