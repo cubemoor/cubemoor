@@ -19,13 +19,22 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
-      - name: Install
+          node-version-file: game/.nvmrc
+      - name: Generate lock on initial deployment
+        if: ${{ hashFiles('game/package-lock.json') == '' }}
         working-directory: game
-        run: npm install --no-audit --no-fund   # no lock file on purpose: the old one was made on another system and skipped native build tools
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cubemoor-lock
+          path: game/package-lock.json
+          if-no-files-found: error
+      - name: Install locked dependencies
+        working-directory: game
+        run: npm ci --no-audit --no-fund --include=optional
       - name: Build (Appwrite mode; public values come from game/.env.pages)
         working-directory: game
-        run: npx vite build --mode pages
+        run: npm run build:pages
       - name: Single-page fallback
         run: cp game/dist/index.html game/dist/404.html
       - uses: actions/upload-pages-artifact@v3

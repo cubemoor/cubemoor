@@ -83,6 +83,7 @@
       const ru=/^(ru|be|uk)/i.test(lang),msg=(r,en)=>ru?r:en;
       const stages=ru?['','Запускаем игру…','Загружаем текстуры…','Собираем блоки…','Создаём пейзаж…','Готово!']:['','Starting up…','Loading textures…','Building blocks…','Preparing scenery…','Ready!'];
       let ready=false,failed=false,leaving=false,skip=false,silent=volume<=0,began=false,mutedByUser=false,deadline=performance.now()+4300;
+      if(!Number.isFinite(volume))volume=.4;
       const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
       if(reduced)deadline=performance.now()+700;
       const label=()=>{sound.textContent=silent?msg('♫ Без звука','♫ Muted'):player.paused?msg('♫ Включить музыку','♫ Play music'):msg('Ⅱ Музыка','Ⅱ Music');sound.setAttribute('aria-pressed',String(!player.paused&&!silent))};
@@ -96,9 +97,9 @@
       }
       function step(n){
         if(leaving||failed||ready)return;
-        if(!n){failed=true;by('-state').textContent=msg('Не удалось загрузить игру','Startup failed');next.hidden=false;next.textContent=msg('Обновить ↻','Retry ↻');player.pause();return;}
+        if(!n){failed=true;next.onclick=advance;by('-state').textContent=msg('Не удалось загрузить игру','Startup failed');next.hidden=false;next.textContent=msg('Обновить ↻','Retry ↻');player.pause();return;}
         by('-state').textContent=stages[n];by('-track').setAttribute('aria-valuenow',n);screen.style.setProperty('--done',n*20+'%');
-        if(n===5){next.onclick=advance;ready=true;next.textContent=msg('В меню ›','Continue ›');setTimeout(finish,skip?0:Math.max(250,deadline-performance.now()))}
+        if(n===5){next.hidden=false;next.onclick=advance;ready=true;next.textContent=msg('В меню ›','Continue ›');setTimeout(finish,skip?0:Math.max(250,deadline-performance.now()))}
       }
       function advance(){if(failed){location.reload();return}skip=true;if(ready)finish();else{next.hidden=true;deadline=0}}
       next.onclick=advance;next.textContent=msg('Пропустить ›','Skip ›');
@@ -107,7 +108,7 @@
       const key=e=>{if(!screen.isConnected){window.removeEventListener('keydown',key,true);return}e.stopImmediatePropagation();if(e.code==='Escape'||(e.code==='Enter'&&e.target.tagName!=='BUTTON')){e.preventDefault();advance()}else if(e.code==='Space'&&e.target.tagName!=='BUTTON'){e.preventDefault();start()}};
       window.addEventListener('keydown',key,true);window.addEventListener('dawn:step',e=>step(e.detail));
       document.addEventListener('visibilitychange',()=>{if(!screen.isConnected)return;if(document.hidden)player.pause();else if(began&&!failed)start()});
-      document.addEventListener('DOMContentLoaded',()=>{for(const el of document.body.children)if(el!==screen && el instanceof HTMLElement && !el.inert){el.inert=true;el.dataset.dawnLock='1'}});
+      document.addEventListener('DOMContentLoaded',()=>{if(!screen.isConnected)return;for(const el of document.body.children)if(el.id!=='oldbrowser'&&el!==screen && el instanceof HTMLElement && !el.inert){el.inert=true;el.dataset.dawnLock='1'}});
       window.addEventListener('dawn:exit',()=>document.querySelectorAll('[data-dawn-lock]').forEach(el=>{el.inert=false;delete el.dataset.dawnLock}),{once:true});
       window.addEventListener('error',e=>{if(e.target?.tagName==='SCRIPT'||(e.message&&/WebGL/i.test(e.message)))step(0)},true);
       step(1);label();start();setTimeout(()=>{if(!ready&&!failed){next.hidden=false;next.textContent=msg('Обновить ↻','Retry ↻');next.onclick=()=>location.reload()}},30000);
@@ -118,7 +119,7 @@
     <div id="sleep"></div>
 
     <div id="hud" class="hidden">
-      <div id="crosshair"></div>
+      <div id="crosshair"></div><div id="dig-meter" hidden aria-hidden="true"><i></i></div>
       <div id="fps"></div>
       <pre id="debug" class="hidden"></pre>
       <div id="toast"></div>
@@ -148,7 +149,7 @@
       <div class="mc-wrap">
         <header class="moor-mast">
           <div class="moor-line"><img src="/cubemoor-mark.svg" width="86" height="100" alt=""><h1 aria-label="CubeMoor">CUBE<span>MOOR</span></h1></div>
-          <div class="moor-edition"><span><b>DAWN</b><i aria-hidden="true"></i>v1.3.0</span></div>
+          <div class="moor-edition"><span><b>DAWN</b><i aria-hidden="true"></i>v1.3.2</span><button type="button" id="cm-check">↻ Обновить</button><button type="button" class="ice-help"><svg class="ice-icon ice-mail" aria-hidden="true" viewBox="0 0 16 16" shape-rendering="crispEdges"><path fill="currentColor" fill-rule="evenodd" d="M1 3H15V14H1Z M2 5V7H4V9H6V11H10V9H12V7H14V5H12V7H10V9H6V7H4V5Z"/></svg><span data-frost-ru="Поддержка" data-frost-en="Support">Поддержка</span></button></div>
           <div id="splash" hidden></div>
         </header>
         <div id="menu-loading" role="status" data-i18n="ss.loading">Loading…</div><div class="mc-menu hidden">
@@ -323,12 +324,12 @@
     <div id="online" class="screen dirt hidden">
       <h2><span id="ob-title">Онлайн</span> <span class="betatag yay">BETA</span></h2>
       <div class="ob-card">
-        <div class="ob-head"><b id="ob-name">Cubemoor</b><span class="sv-pill on" id="ob-pill">●</span></div>
+        <div class="ice-sky" aria-hidden="true"></div><div class="ob-head"><b id="ob-name">Cubemoor</b><span class="sv-pill on" id="ob-pill">●</span><button id="ice-refresh" type="button"><svg class="ice-icon ice-refresh" aria-hidden="true" viewBox="0 0 16 16" shape-rendering="crispEdges"><path fill="currentColor" fill-rule="evenodd" d="M4 2H11V4H13V2H15V8H9V6H11V5H5V7H3V10H5V12H11V10H14V12H12V14H4V12H2V10H1V6H3V4H4Z"/></svg></button></div>
         <p class="ob-desc" id="ob-desc"></p>
-        <div class="ob-stats"><div><i id="ob-n">…</i><span id="ob-nl"></span></div><div><i>⛏</i><span id="ob-ml"></span></div><div><i>🌍</i><span id="ob-wl"></span></div></div>
+        <div class="ob-stats"><div><i id="ob-n">…</i><span id="ob-nl"></span></div><div><svg class="ice-icon ice-tool" aria-hidden="true" viewBox="0 0 16 16" shape-rendering="crispEdges"><path fill="currentColor" fill-rule="evenodd" d="M2 1H10V3H13V6H15V13H13V9H11V7H9V5H7V3H2Z M7 6H10V9H8V11H6V13H4V15H1V12H3V10H5V8H7Z"/></svg><span id="ob-ml"></span></div><div><svg class="ice-icon ice-world" aria-hidden="true" viewBox="0 0 16 16" shape-rendering="crispEdges"><path fill="currentColor" fill-rule="evenodd" d="M5 1H11V3H14V5H15V11H13V13H11V15H5V13H3V11H1V5H3V3H5Z M4 4V6H3V9H6V11H8V14H10V10H12V8H8V6H6V4Z M10 3V6H13V5H12V3Z"/></svg><span id="ob-wl"></span></div></div>
         <div class="nick-line"><span id="ob-nick-l"></span><span>:</span> <b class="my-nick"></b></div>
-        <div id="ob-status" class="dim">&nbsp;</div>
-        <button class="btn ob-play" id="ob-play"><span id="ob-play-l">Играть</span></button>
+        <div role="status" id="ob-status" class="dim">&nbsp;</div>
+        <button type="button" class="ice-help"><svg class="ice-icon ice-mail" aria-hidden="true" viewBox="0 0 16 16" shape-rendering="crispEdges"><path fill="currentColor" fill-rule="evenodd" d="M1 3H15V14H1Z M2 5V7H4V9H6V11H10V9H12V7H14V5H12V7H10V9H6V7H4V5Z"/></svg><span data-frost-ru="Поддержка" data-frost-en="Support">Поддержка</span></button><button class="btn ob-play" id="ob-play"><span id="ob-play-l">Играть</span></button>
       </div>
       <div class="menu"><button class="btn" id="btn-online-back" data-i18n="options.done">Done</button></div>
     </div>
@@ -458,18 +459,18 @@
       </div>
     </div>
 
-    <!-- Options -->
+    <dialog id="ice-contact" aria-labelledby="ice-heading"><div class="ice-sky"></div><section><small>CUBEMOOR / 1.3.2</small><h2 id="ice-heading"><span data-frost-ru="Поддержка" data-frost-en="Support">Поддержка</span></h2><p><span data-frost-ru="Что-то пошло не так или есть идея для игры? Напишите нам. Если заметили ошибку, укажите устройство, браузер и что произошло перед сбоем." data-frost-en="Have an idea or found a bug? Tell us your device, browser and what happened just before the issue.">Что-то пошло не так или есть идея для игры? Напишите нам. Если заметили ошибку, укажите устройство, браузер и что произошло перед сбоем.</span></p><strong>cubemoor@proton.me</strong><a href="mailto:cubemoor@proton.me?subject=CubeMoor%201.3.2"><svg class="ice-icon ice-mail" aria-hidden="true" viewBox="0 0 16 16" shape-rendering="crispEdges"><path fill="currentColor" fill-rule="evenodd" d="M1 3H15V14H1Z M2 5V7H4V9H6V11H10V9H12V7H14V5H12V7H10V9H6V7H4V5Z"/></svg><span data-frost-ru="Написать письмо" data-frost-en="Send email">Написать письмо</span></a><button id="ice-copy"><span data-frost-ru="Скопировать адрес" data-frost-en="Copy address">Скопировать адрес</span></button><output role="status"></output><button id="ice-close"><span data-frost-ru="Закрыть" data-frost-en="Close">Закрыть</span></button></section></dialog>
     <div id="options" class="screen dirt hidden">
       <h2 data-i18n="menu.options">Options</h2>
       <div class="opt-tabs">
-        <button class="otab on" data-tab="video"><i data-pix="gfx"></i><span data-i18n="opt.tab.video">Graphics</span></button>
-        <button class="otab" data-tab="sound"><i data-pix="snd"></i><span data-i18n="opt.h.sound">Sound</span></button>
-        <button class="otab" data-tab="ctl"><i data-pix="ctl"></i><span data-i18n="opt.h.ctl">Controls</span></button>
-        <button class="otab" data-tab="screen"><i data-pix="scr"></i><span data-i18n="opt.h.screen">Screen</span></button>
+        <button class="otab on" data-tab="video"><svg class="ice-icon ice-video" aria-hidden="true" viewBox="0 0 16 16" shape-rendering="crispEdges"><path fill="currentColor" fill-rule="evenodd" d="M1 2H15V12H1Z M3 4V10H13V4Z M6 12H10V14H13V15H3V14H6Z"/></svg><span data-i18n="opt.tab.video">Graphics</span></button>
+        <button class="otab" data-tab="sound"><svg class="ice-icon ice-sound" aria-hidden="true" viewBox="0 0 16 16" shape-rendering="crispEdges"><path fill="currentColor" fill-rule="evenodd" d="M1 6H4V4H6V2H8V14H6V12H4V10H1Z M10 5H12V11H10Z M13 3H15V13H13Z"/></svg><span data-i18n="opt.h.sound">Sound</span></button>
+        <button class="otab" data-tab="ctl"><svg class="ice-icon ice-ctl" aria-hidden="true" viewBox="0 0 16 16" shape-rendering="crispEdges"><path fill="currentColor" fill-rule="evenodd" d="M3 3H13V5H15V14H11V11H5V14H1V5H3Z M3 7V9H5V10H6V9H8V7H6V6H5V7Z M10 8V10H12V8Z M12 6V8H14V6Z"/></svg><span data-i18n="opt.h.ctl">Controls</span></button>
+        <button class="otab" data-tab="screen"><svg class="ice-icon ice-screen" aria-hidden="true" viewBox="0 0 16 16" shape-rendering="crispEdges"><path fill="currentColor" fill-rule="evenodd" d="M1 1H7V3H3V7H1Z M9 1H15V7H13V3H9Z M1 9H3V13H7V15H1Z M13 9H15V15H9V13H13Z M5 5H11V11H5Z"/></svg><span data-i18n="opt.h.screen">Screen</span></button>
       </div>
       <div class="opt-body">
         <div class="opage on" data-page="video">
-          <div class="orow wide2"><span data-i18n="opt.preset">Quick setup</span><div class="langs"><button class="btn small" id="o-pre-fast" data-i18n="opt.preFast">Phone (fast)</button><button class="btn small" id="o-pre-nice" data-i18n="opt.preNice">PC (nice)</button></div></div>
+          <div class="orow wide2 ice-presets"><button id="o-pre-fast"><svg class="ice-icon ice-phone" aria-hidden="true" viewBox="0 0 16 16" shape-rendering="crispEdges"><path fill="currentColor" fill-rule="evenodd" d="M4 1H12V15H4Z M5 3V12H11V3Z M7 13V14H9V13Z"/></svg><span data-frost-ru="Телефон" data-frost-en="Mobile">Телефон</span><small>85% · 60 FPS</small></button><button id="o-pre-mid"><svg class="ice-icon ice-balance" aria-hidden="true" viewBox="0 0 16 16" shape-rendering="crispEdges"><path fill="currentColor" fill-rule="evenodd" d="M2 11H5V15H2Z M7 7H10V15H7Z M12 2H15V15H12Z"/></svg><span data-frost-ru="Баланс" data-frost-en="Balanced">Баланс</span><small>95% · 60 FPS</small></button><button id="o-pre-nice"><svg class="ice-icon ice-video" aria-hidden="true" viewBox="0 0 16 16" shape-rendering="crispEdges"><path fill="currentColor" fill-rule="evenodd" d="M1 2H15V12H1Z M3 4V10H13V4Z M6 12H10V14H13V15H3V14H6Z"/></svg><span data-frost-ru="ПК" data-frost-en="Desktop">ПК</span><small>100% · ∞</small></button></div>
           <div class="orow col"><div class="ol"><span data-i18n="options.rd"></span><b id="o-rd-v"></b></div><div class="rng"><button class="stp" data-for="o-rd" data-d="-1" aria-label="-">-</button><input type="range" id="o-rd" min="2" max="14" step="1" /><button class="stp" data-for="o-rd" data-d="1" aria-label="+">+</button></div></div>
           <div class="orow col"><div class="ol"><span data-i18n="opt.res"></span><b id="o-res-v"></b></div><div class="rng"><button class="stp" data-for="o-res" data-d="-1" aria-label="-">-</button><input type="range" id="o-res" min="40" max="100" step="5" /><button class="stp" data-for="o-res" data-d="1" aria-label="+">+</button></div></div>
           <div class="orow col"><div class="ol"><span data-i18n="options.fov"></span><b id="o-fov-v"></b></div><div class="rng"><button class="stp" data-for="o-fov" data-d="-1" aria-label="-">-</button><input type="range" id="o-fov" min="50" max="110" step="1" /><button class="stp" data-for="o-fov" data-d="1" aria-label="+">+</button></div></div>
@@ -483,7 +484,7 @@
         <div class="opage" data-page="sound">
           <div class="orow col"><div class="ol"><span data-i18n="options.vol"></span><b id="o-vol-v"></b></div><div class="rng"><button class="stp" data-for="o-vol" data-d="-1" aria-label="-">-</button><input type="range" id="o-vol" min="0" max="100" step="5" /><button class="stp" data-for="o-vol" data-d="1" aria-label="+">+</button></div></div>
           <div class="orow"><span data-i18n="gr.scareOpt"></span><button class="sw" id="o-scare"></button></div>
-          <small class="ny-credit">♫ Winter Chimes · Kevin MacLeod (incompetech.com) · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></small>
+          <small class="ny-credit">♫ Cheerful Christmas Time · Frost Mix 2026 · Tarush Singhal (CC0)</small>
           <div class="orow col"><div class="ol"><span data-i18n="opt.music"></span><b id="o-music-v"></b></div><div class="rng"><button class="stp" data-for="o-music" data-d="-1" aria-label="-">-</button><input type="range" id="o-music" min="0" max="100" step="5" /><button class="stp" data-for="o-music" data-d="1" aria-label="+">+</button></div></div>
           <div class="orow wide2" style="display:block;padding:10px;line-height:1.25;font-size:17px">♫ <a href="https://incompetech.com/music/royalty-free/mp3-royaltyfree/Dreams%20Become%20Real.mp3" target="_blank" rel="noopener" style="color:#d3f4ac">Dreams Become Real</a> · Kevin MacLeod (incompetech.com) · <a style="color:#d3f4ac" href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> · Intro edit: excerpt, fades, gain.</div>
         </div>
@@ -508,7 +509,7 @@
           <div class="orow wide2"><span data-i18n="options.lang">Language</span><div class="langs" id="o-lang"><button class="btn small" data-lang="en">English</button><button class="btn small" data-lang="ru">Русский</button></div></div>
         </div>
       </div>
-      <div class="menu"><button class="btn" id="btn-options-back" data-i18n="options.done">Done</button></div>
+      <div class="menu ice-footer"><button type="button" class="ice-help"><svg class="ice-icon ice-mail" aria-hidden="true" viewBox="0 0 16 16" shape-rendering="crispEdges"><path fill="currentColor" fill-rule="evenodd" d="M1 3H15V14H1Z M2 5V7H4V9H6V11H10V9H12V7H14V5H12V7H10V9H6V7H4V5Z"/></svg><span data-frost-ru="Поддержка" data-frost-en="Support">Поддержка</span></button><button class="btn" id="btn-options-back" data-i18n="options.done">Done</button></div>
     </div>
 
     <!-- Updates list -->
@@ -572,7 +573,7 @@
       <div class="menu">
         <button class="btn" id="btn-resume" data-i18n="pause.resume">Back to Game</button>
         <button class="btn hidden" id="btn-time"></button>
-        <button class="btn only-touch" id="btn-fs" data-i18n="touch.fs">Fullscreen</button>
+        <button class="btn" id="btn-fs" data-i18n="touch.fs">Fullscreen</button>
         <button class="btn hidden cheat-open" id="btn-cheat">🛠 Чит-меню</button>
         <button class="btn hidden" id="btn-voice" data-i18n="vc.title">Voice chat</button>
         <button class="btn" id="pause-controls" data-i18n="menu.controls"></button>
@@ -698,7 +699,8 @@
         function show(reason) {
           var el = document.getElementById('oldbrowser');
           if (!el || el.style.display === 'block') return;
-          el.style.display = 'block';
+          el.style.display = 'block';el.style.zIndex='2147483647';el.removeAttribute('inert');
+          var audio=document.getElementById('dawn-player');if(audio)audio.pause();
           el.innerHTML = ru
             ? '<h2 style="margin-top:0">Cubemoor не может запуститься в этом браузере</h2><p>Причина: ' + reason + '</p>' +
               '<p><b>Windows 7 / 8.1:</b> установите <b>Google Chrome 109</b> (последняя версия для Windows 7), <b>Firefox ESR 115</b> или <b>Supermium</b> (современный Chromium для Windows 7).</p>' +
@@ -710,13 +712,13 @@
               '<p>If the site does not open at all or shows a certificate / connection error, update the Windows root certificates (KB4474419, KB3004394) or use Firefox ESR 115, which ships its own certificates.</p>';
         }
         window.__cmShowOld = show;
-        var c = document.createElement('canvas');
+        var c = document.getElementById('c');
         var gl = null;
-        try { gl = c.getContext('webgl2'); } catch (e) { gl = null; }
+        try { gl = c.getContext('webgl2',{alpha:true,antialias:false,powerPreference:'default'}); } catch (e) { gl = null; }
         if (!('noModule' in HTMLScriptElement.prototype)) show(ru ? 'браузер слишком старый (нет поддержки ES-модулей)' : 'the browser is too old (no ES module support)');
         else if (!gl) show(ru ? 'нет WebGL 2 (видеокарта/драйвер или выключено аппаратное ускорение)' : 'WebGL 2 is not available (graphics driver or hardware acceleration is off)');
-        // the game sets window.__game when it has started; if it crashed while loading, explain instead of a black screen
-        setTimeout(function () { if (!window.__game) show(ru ? 'игра не загрузилась (ошибка скрипта или сеть оборвала загрузку)' : 'the game failed to load (script error or the download was cut off)'); }, 60000);
+        // the game sets window.__cmReady when it has started; if it crashed while loading, explain instead of a black screen
+        setTimeout(function () { if (!window.__cmReady && !document.hidden) show(ru ? 'игра не загрузилась (ошибка скрипта или сеть оборвала загрузку)' : 'the game failed to load (script error or the download was cut off)'); }, 60000);
       })();
     </script>
     <script type="module" src="/src/main.ts"></script>

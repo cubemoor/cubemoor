@@ -8,6 +8,9 @@ import { joinBanner, showJoinBanner } from './joinfx';
 import { getAccount, accountNick, register as accRegister, login as accLogin, googleLogin, refresh as accRefresh, logout as accLogout, AuthError, sbGoogleGo, type AuthCfg, fetchProfile, buyRank, claimRank, type Profile } from './auth';
 import * as THREE from 'three';
 import './style.css';
+import './frost.css';
+import {pixelScale} from './runtime131';
+import {initUpdates} from './updates';
 import { B, BLOCKS, faceTile, DIRX, DIRZ, bedDir, bedHead, doorOpen, doorSide, doorTop, isBed, isDoor, isLava, isLeaves, isLiquid, isLog, isSign, isSource, isTorch, isTV, isWater, isMug, seatFacing } from './blocks';
 import { Fluids } from './fluids';
 import { Clouds } from './clouds';
@@ -89,17 +92,27 @@ const PHONE = looksTouch();
 const defaults: Settings = {
   lefty:false,run:false, jump:PHONE, invert:false, bindings:{},
   rd: PHONE ? 4 : 8, fov: 75, sens: 100, vol: 60, clouds: !PHONE, fps: true,
-  music: 40, res: 100, fpsCap: 0, autoPerf: PHONE, tsens: 100, tbtn: 100, tact: true, tpad: false, bob: true, censor: true, vibe: true, afs: true, ping: true, view: 0, lite: false, liteLvl: 1, lowFx: false,
+  music: 40, res: 100, fpsCap: 0, autoPerf: PHONE, tsens: 100, tbtn: 100, tact: false, tpad: false, bob: true, censor: true, vibe: true, afs: true, ping: true, view: 0, lite: false, liteLvl: 1, lowFx: false,
+};
+const iceProfiles={
+  fast:{rd:4,res:85,fpsCap:60,autoPerf:true,clouds:false},
+  mid:{rd:6,res:95,fpsCap:60,autoPerf:true,clouds:true},
+  nice:{rd:8,res:100,fpsCap:0,autoPerf:false,clouds:true}
 };
 const settings: Settings = { ...defaults };
 try { Object.assign(settings, JSON.parse(localStorage.getItem('betacraft.settings') || '{}')); } catch { /* keep defaults if the preference file was interrupted */ }
 // 1.0.1 phone render rework: old phone default (75 % resolution) looked blurry -> full resolution, auto mode trims distance first
-if (PHONE && localStorage.getItem('cubemoor.gfx2') !== '1') {
+try { if (PHONE && localStorage.getItem('cubemoor.gfx2') !== '1') {
   if (settings.res === 75) settings.res = 100;
   localStorage.setItem('cubemoor.gfx2', '1');
-}
-// 1.0.9 new touch controls (nipplejs stick that follows the thumb): everybody gets the stick once, the D-pad stays in Options
-if (localStorage.getItem('cubemoor.tc2') !== '1') { settings.tpad = false; localStorage.setItem('cubemoor.tc2', '1'); }
+}} catch { /* use defaults */ }
+// Apply the compact preset only once. Players may turn explicit action buttons back on.
+try {if(!localStorage.getItem('cubemoor.compact131')){
+  settings.tact=false;localStorage.setItem('betacraft.settings',JSON.stringify(settings));localStorage.setItem('cubemoor.compact131','1');
+}} catch { /* session only */ }
+if(!Number.isFinite(settings.fov)||settings.fov<25||settings.fov>140)settings.fov=defaults.fov;
+if(!Number.isFinite(settings.res)||settings.res<25||settings.res>200)settings.res=defaults.res;
+try { if (localStorage.getItem('cubemoor.tc2') !== '1') { settings.tpad = false; localStorage.setItem('cubemoor.tc2', '1'); }} catch { /* use defaults */ }
 const saveSettings = () => localStorage.setItem('betacraft.settings', JSON.stringify(settings));
 setVolume(settings.vol / 100);
 setMusicVolume(settings.music / 100);
@@ -117,22 +130,29 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const canvas = $<HTMLCanvasElement>('c');
 const dawnStep=(detail:number)=>window.dispatchEvent(new CustomEvent('dawn:step',{detail}));
 dawnStep(2);
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'default' });
+const gpuStatus=document.createElement('div');gpuStatus.id='gpu-status';gpuStatus.hidden=true;
+gpuStatus.setAttribute('role','status');gpuStatus.textContent='Восстанавливаем изображение… ';
+const retryGpu=document.createElement('button');retryGpu.textContent='Перезагрузить страницу';retryGpu.onclick=()=>location.reload();
+gpuStatus.append(retryGpu);document.body.append(gpuStatus);
 renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
 // 1.1.2: phones (and PCs on driver resets) can lose the WebGL context - without preventDefault it never comes back
 // and the game looked "crashed" (black / frozen). Now the browser restores it and the world is rebuilt.
-canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); ctxLost = true; console.warn('webgl context lost'); }, false);
-canvas.addEventListener('webglcontextrestored', () => { ctxLost = false; console.warn('webgl context restored'); world?.remeshAll(); }, false);
+canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); ctxLost = true; gpuStatus.hidden=false; console.warn('webgl context lost'); }, false);
+canvas.addEventListener('webglcontextrestored', () => { ctxLost = false; gpuStatus.hidden=true; dynRes=Math.min(dynRes,.8); resizeGame(); console.warn('webgl context restored'); world?.remeshAll(); }, false);
 let ctxLost = false;
 /** dynamic resolution factor (automatic performance mode lowers it when the frame rate drops) */
 let dynRes = 1;
 /** automatic performance mode drops view distance (chunks) before it touches the resolution */
 let perfRdDrop = 0;
 const effRd = () => Math.max(Math.min(3, settings.rd), settings.rd - perfRdDrop);
+const glContext=renderer.getContext();
+const gpuLimit=Number(glContext.getParameter(glContext.MAX_RENDERBUFFER_SIZE))||4096;
 function applyRes() {
   const base = Math.min(window.devicePixelRatio || 1, perf.lite ? 1 : PHONE ? 1.25 : 1.5);
-  renderer.setPixelRatio(Math.max(0.3, base * (settings.res / 100) * dynRes));
-  renderer.setSize(window.innerWidth, window.innerHeight);
+  if(ctxLost||innerWidth<1||innerHeight<1)return;
+  const ratio=pixelScale(innerWidth,innerHeight,base*settings.res/100*dynRes,gpuLimit,perf.lite?1600000:PHONE?2400000:4800000);
+  renderer.setDrawingBufferSize(innerWidth,innerHeight,ratio);
 }
 applyRes();
 
@@ -142,7 +162,7 @@ const LAVA_FOG = new THREE.Color(0xcc3a00);
 const scene = new THREE.Scene();
 scene.background = SKY.clone();
 scene.fog = new THREE.Fog(SKY.clone(), 40, 120);
-const camera = new THREE.PerspectiveCamera(settings.fov, window.innerWidth / window.innerHeight, 0.05, 400);
+const camera = new THREE.PerspectiveCamera(settings.fov, Math.max(1,innerWidth) / Math.max(1,innerHeight), 0.05, 400);
 camera.rotation.order = 'YXZ';
 scene.add(camera);
 
@@ -155,12 +175,16 @@ function applyGuiScale() {
 }
 applyGuiScale();
 setTimeout(applyGuiScale, 500);
-window.addEventListener('resize', () => {
-  applyGuiScale();
-  applyRes();
-  camera.aspect = window.innerWidth / window.innerHeight;
-  camera.updateProjectionMatrix();
-});
+function resizeGame(){
+  if(innerWidth<1||innerHeight<1||ctxLost)return;
+  applyGuiScale();applyRes();camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
+}
+let resizeFrame=0;
+function queueResize(){if(!resizeFrame)resizeFrame=requestAnimationFrame(()=>{resizeFrame=0;resizeGame()})}
+window.addEventListener('resize',queueResize);
+window.addEventListener('pageshow',queueResize);
+document.addEventListener('fullscreenchange',queueResize);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)queueResize()});
 
 // ------------------------------------------------------------------ assets
 const atlasImg = new Image();
@@ -1413,7 +1437,7 @@ function openBwShop(fromShelf: boolean) {
   if (!fromShelf && Math.hypot(player.x - sp.x, player.z - sp.z) > 12) { toast(t('bw.tooFar')); return; }
   const tm = bwTeam(bw.s.me);
   mode = 'inv';
-  keys.clear();
+  keys.clear(); player?.cancelJump();
   mouse.left = mouse.right = false;
   if (document.pointerLockElement) document.exitPointerLock();
   bw.shop = openShop({
@@ -1734,7 +1758,7 @@ function openChat() {
   if (!online || mode !== 'play') return;
   chatOpen = true;
   mode = 'inv';
-  keys.clear();
+  keys.clear(); player?.cancelJump();
   mouse.left = mouse.right = false;
   if (document.pointerLockElement) document.exitPointerLock();
   chatEl.classList.add('open');
@@ -1987,7 +2011,7 @@ function openPause() {
   if (mode !== 'play') return;
   mode = 'pause';
   lockHint(false);
-  keys.clear(); mouse.left = mouse.right = false; sprintLatch = false;
+  keys.clear(); player?.cancelJump(); mouse.left = mouse.right = false; sprintLatch = false;
   lastSpaceTap = lastWTap = -Infinity; touchAxis.f = touchAxis.s = 0; micUp(); showPlist(false);
   syncTime(); // 1.0.6: the menu used to flash an untranslated "Time" button before the save finished
   show('pause');
@@ -2140,6 +2164,7 @@ function updateHand() {
   handGlint.visible = hasGlint(id);
 }
 // Minecraft view bobbing + hand inertia
+let crouchEye=0,airHand=0;
 let walkDist = 0, bobAmt = 0, armYawLag = 0, armPitchLag = 0, lastPX = 0, lastPZ = 0;
 
 const _down = new THREE.Vector3(0, -1, 0);
@@ -2200,6 +2225,7 @@ window.addEventListener('keydown', (e) => {
     keys.add(code);
     if (code === 'Space') {
       if (now - lastSpaceTap < 300 && canFly()) player.flying = !player.flying;
+      if(!player.flying&&sleepT<=0&&!seat)player.queueJump();
       lastSpaceTap = now;
     } else if (code === 'KeyW') {
       if (now - lastWTap < 300) sprintLatch = true;
@@ -2241,7 +2267,7 @@ window.addEventListener('keyup', (e) => {
   if (code === 'Tab') showPlist(false);
   if (code === 'KeyV') micUp();
 });
-window.addEventListener('blur', () => { lastWTap = lastSpaceTap = -Infinity; touchAxis.f = touchAxis.s = 0; showPlist(false); keys.clear(); mouse.left = mouse.right = false; sprintLatch = false; micUp(); });
+window.addEventListener('blur', () => { lastWTap = lastSpaceTap = -Infinity; touchAxis.f = touchAxis.s = 0; showPlist(false); keys.clear(); player?.cancelJump(); mouse.left = mouse.right = false; sprintLatch = false; micUp(); });
 
 window.addEventListener('mousemove', (e) => {
   if (mode !== 'play' || !player) return;
@@ -2283,7 +2309,7 @@ function openContainer(c: Container, tileKey?: string) {
   tileDirty = false;
   mode = 'inv';
   if (document.pointerLockElement) document.exitPointerLock();
-  keys.clear();
+  keys.clear(); player?.cancelJump();
   mouse.left = mouse.right = false;
   show('inventory');
   $('hud').classList.add('hidden');
@@ -2401,14 +2427,14 @@ function die(inVoid = false) {
     // BedWars: no death screen, the server decides (respawn in 5 s while the bed stands, otherwise you are out)
     bw.shop?.close();
     mode = 'dead';
-    keys.clear();
+    keys.clear(); player?.cancelJump();
     mouse.left = mouse.right = false;
     online?.bwSend({ t: 'bwd' });
     bwHud.say(t('bw.dead'), '', 0, '#ff5555');
     return;
   }
   mode = 'dead';
-  keys.clear();
+  keys.clear(); player?.cancelJump();
   mouse.left = mouse.right = false;
   if (document.pointerLockElement) document.exitPointerLock();
   $('hud').classList.add('hidden');
@@ -2497,7 +2523,7 @@ function openSignEditor(x: number, y: number, z: number) {
   const key = world.tileKey(x, y, z);
   const cur = (world.tiles.get(key) as SignTile | undefined) ?? { type: 'sign', lines: ['', '', '', ''], rot: 0 };
   mode = 'inv';
-  keys.clear();
+  keys.clear(); player?.cancelJump();
   mouse.left = mouse.right = false;
   if (document.pointerLockElement) document.exitPointerLock();
   $('hud').classList.add('hidden');
@@ -2518,7 +2544,7 @@ let termKey: string | null = null;
 function termUiOpen(open: () => void) {
   if (!world || mode !== 'play') return;
   mode = 'inv';
-  keys.clear();
+  keys.clear(); player?.cancelJump();
   mouse.left = mouse.right = false;
   if (document.pointerLockElement) document.exitPointerLock();
   open();
@@ -2590,7 +2616,7 @@ function openTV(x: number, y: number, z: number) {
   const key = world.tileKey(x, y, z);
   if (!world.tiles.get(key)) world.tiles.set(key, { type: 'tv', v: '' });
   mode = 'inv';
-  keys.clear();
+  keys.clear(); player?.cancelJump();
   mouse.left = mouse.right = false;
   if (document.pointerLockElement) document.exitPointerLock();
   $('hud').classList.add('hidden');
@@ -2780,6 +2806,7 @@ function mineInfo(id: number): { time: number; harvest: boolean } {
   return { time: (info.hardness * (harvest ? 1.5 : 5)) / speed, harvest };
 }
 
+const digMeter=$('dig-meter'), digFill=digMeter.querySelector('i')!;
 let mining = { block: -1, item: -1, slot: -1, x: 0, y: 0, z: 0, p: 0, active: false };
 
 function attackMob(hit: { mob: import('./mobs').Mob }) {
@@ -3252,7 +3279,7 @@ function tradeWith(m: Mob) {
   m.yaw = Math.atan2(player!.x - m.x, player!.z - m.z);
   mode = 'inv';
   if (document.pointerLockElement) document.exitPointerLock();
-  keys.clear();
+  keys.clear(); player?.cancelJump();
   mouse.left = mouse.right = false;
   show('trade');
   $('hud').classList.add('hidden');
@@ -3459,6 +3486,7 @@ function actions(dt: number) {
       if (breakCd <= 0) { breakBlockAt(t.x, t.y, t.z, true); breakCd = 0.2; }
     } else {
       const same = mining.active && mining.block === t.id && mining.item === heldId() && mining.slot === sel && mining.x === t.x && mining.y === t.y && mining.z === t.z;
+      if(!same){digT=0;swing=1;}
       if (!same) mining = { block: t.id, item: heldId(), slot: sel, x: t.x, y: t.y, z: t.z, p: 0, active: true };
       const mi = mineInfo(t.id);
       if (Number.isFinite(mi.time)) {
@@ -3826,7 +3854,8 @@ function frameBody(now: number) {
     furnFx?.update(dt, world, dn.bright, player.x, player.z, particles);
 
     // camera
-    const snk = seat ? 0.5 : sneaking() && !player.flying ? 0.15 : 0;
+    crouchEye+=((sneaking()&&!player.flying ? .15 : 0)-crouchEye)*(1-Math.exp(-22*dt));
+    const snk=seat ? .5 : crouchEye;
     const deadDrop = mode === 'dead' ? 1.2 : sleepT > 0 ? 1.15 * Math.min(1, sleepT / 0.6, Math.max(0, (2.6 - sleepT) / 0.4)) : 0;
     camera.position.set(player.x, player.y + EYE - snk - deadDrop, player.z);
     if (shakeT > 0) {
@@ -3870,6 +3899,9 @@ function frameBody(now: number) {
       if (target) { selBox.visible = true; const mg = isMug(target.id); selBox.position.set(target.x + 0.5, target.y + (mg ? 0.3 : 0.5), target.z + 0.5); selBox.scale.set(mg ? 0.4 : 1, mg ? 0.6 : 1, mg ? 0.4 : 1); }
       else selBox.visible = false;
     } else selBox.visible = false;
+    const showDig=mode==='play'&&mining.active&&crackMesh.visible&&!!target;
+    if(digMeter.hidden===showDig)digMeter.hidden=!showDig;
+    if(showDig)digFill.style.transform=`scaleX(${Math.min(1,mining.p)})`;
     // view bobbing (after the aim raycast, so the crosshair target doesn't wobble)
     {
       const hd = Math.hypot(player.x - lastPX, player.z - lastPZ);
@@ -3877,7 +3909,7 @@ function frameBody(now: number) {
       const walking = player.onGround && !player.flying && mode !== 'dead' && hd < 1;
       if (walking) walkDist += hd * 0.6;
       const tb = walking ? Math.min(0.1, (hd / Math.max(dt, 1e-3)) / 43) : 0;
-      bobAmt += (tb - bobAmt) * Math.min(1, dt * 10);
+      bobAmt += (tb*(isTouch()?0.58:0.82) - bobAmt) * (1-Math.exp(-14*dt));
       if (settings.bob && bobAmt > 0.002) {
         const fpi = walkDist * Math.PI;
         camera.translateX(Math.sin(fpi) * bobAmt * 0.5 * 0.6);
@@ -3942,6 +3974,9 @@ function frameBody(now: number) {
         HOLD.az - 0.22 * f10).addScaledVector(_ga, -0.75);
       _armRestPos.copy(arm.position);
       arm.position.x += Math.sin(fpi) * bA * 0.36 + Math.max(-0.045, Math.min(0.045, lagY * 0.006));
+      const airTarget=player.flying||player.inWater||player.onGround?0:Math.max(-.037,Math.min(.037,-player.vy*.004));
+      airHand+=(airTarget-airHand)*(1-Math.exp(-13*dt));
+      if(settings.bob)arm.position.y+=airHand+Math.sin(time*2.2)*.005*(1-Math.min(1,bA*14))*(1-swing);
       arm.position.y += -Math.abs(Math.cos(fpi) * bA) * 0.48 - Math.max(-0.04, Math.min(0.04, lagX * 0.006));
       if (!hasItem) arm.position.y -= (1 - equipP) * 0.65;
       if (drinking) { // 1.1.2: the cup comes up to the mouth and tips, small gulps
@@ -4191,6 +4226,10 @@ let optionsFrom: 'title' | 'pause' = 'title';
 function openOptions(from: 'title' | 'pause') { optionsFrom = from; syncOptions(); syncAccount(); nickStatus(''); show('options'); }
 
 function syncOptions() {
+  for(const [id,profile] of Object.entries(iceProfiles)) {
+    const match=Object.entries(profile).every(([k,v])=>settings[k as keyof Settings]===v);
+    $('o-pre-'+id).setAttribute('aria-pressed',String(match));
+  }
   for (const key of ['run','jump','invert','lefty'] as const) {
     const toggle=$('o-'+key);
     toggle.classList.toggle('on',settings[key]); toggle.setAttribute('role','switch');
@@ -4291,11 +4330,12 @@ $('o-tpad').onclick = () => { settings.tpad = !settings.tpad; saveSettings(); sy
 $('o-tlayout').onclick = () => openLayoutEditor(settings.tpad, { title: t('opt.tl.title'), save: t('opt.tl.save'), reset: t('opt.tl.reset'), cancel: t('opt.tl.cancel'), hint: t('opt.tl.hint'), size: t('opt.tl.size') });
 $('o-vibe').onclick = () => { settings.vibe = !settings.vibe; saveSettings(); syncOptions(); buzz(30); };
 $('o-afs').onclick = () => { settings.afs = !settings.afs; saveSettings(); syncOptions(); };
-$('o-fsnow').onclick = () => { void (isFullscreen() ? exitFullscreen() : goFullscreen()).then(() => setTimeout(syncOptions, 300)); };
+$('o-fsnow').onclick = () => { void (isFullscreen() ? exitFullscreen() : goFullscreen(isTouch())).then(() => setTimeout(syncOptions, 300)); };
 document.addEventListener('fullscreenchange', () => { if (!$('options').classList.contains('hidden')) syncOptions(); });
 // quick presets: phones get a short render distance, lower resolution, 30-60 fps and no clouds
-$('o-pre-fast').onclick = () => { Object.assign(settings, { rd: 4, res: 85, fpsCap: 60, autoPerf: true, clouds: false }); saveSettings(); syncOptions(); applySettings(); toast(t('opt.applied')); };
-$('o-pre-nice').onclick = () => { Object.assign(settings, { rd: 8, res: 100, fpsCap: 0, autoPerf: false, clouds: true }); saveSettings(); syncOptions(); applySettings(); toast(t('opt.applied')); };
+for(const [id,profile] of Object.entries(iceProfiles)) $('o-pre-'+id).onclick=()=>{
+  Object.assign(settings,profile);saveSettings();syncOptions();applySettings();toast(t('opt.applied'));
+};
 // 1.1.3: the "What's new" entry is gone from the classic menu (changelog screen kept for compatibility)
 $('btn-updates-back').onclick = () => show('title');
 $('o-scare').onclick = () => { setScare(scareSetting() === false); syncOptions(); };
@@ -4329,8 +4369,8 @@ $('btn-sv-play').onclick = () => openMulti();
 }
 $('btn-m-back').onclick = () => show('title');
 // ------------------------------------------------------------------ 1.3.2: Online Beta - the one shared survival server
-const OB_RU = { btn: 'Онлайн', title: 'Онлайн', desc: 'Один общий сервер для всех игроков: выживание, постройки, чат, друзья. Сервер работает постоянно, мир сохраняется.', play: 'Играть', nick: 'Ник', online: 'игроков онлайн', mode: 'Выживание', world: 'Общий мир', off: 'Сервер сейчас недоступен. Попробуйте позже.', need: 'Для онлайна нужен аккаунт: войдите или зарегистрируйтесь' };
-const OB_EN = { btn: 'Online', title: 'Online', desc: 'One shared server for all players: survival, building, chat, friends. The server is always on and the world is saved.', play: 'Play', nick: 'Nickname', online: 'players online', mode: 'Survival', world: 'Shared world', off: 'The server is not available right now. Try again later.', need: 'An account is needed to play online: sign in or sign up' };
+const OB_RU = { btn: 'Онлайн', title: 'Онлайн', desc: 'Стройте, исследуйте мир и выживайте вместе с друзьями. Ваши постройки сохраняются в общем мире.', play: 'Играть', nick: 'Ник', online: 'игроков онлайн', mode: 'Выживание', world: 'Общий мир', off: 'Сервер сейчас недоступен. Попробуйте позже.', need: 'Для онлайна нужен аккаунт: войдите или зарегистрируйтесь' };
+const OB_EN = { btn: 'Online', title: 'Online', desc: 'Build, explore and survive with friends. Your builds stay in the shared world.', play: 'Play', nick: 'Nickname', online: 'players online', mode: 'Survival', world: 'Shared world', off: 'The server is not available right now. Try again later.', need: 'An account is needed to play online: sign in or sign up' };
 const OB = () => (getLang() === 'ru' ? OB_RU : OB_EN);
 function obTexts() {
   const o = OB();
@@ -4356,6 +4396,11 @@ async function refreshServer() {
   if (!info && !$('ob-status').textContent?.trim()) obStatus(OB().off, 'err');
   if (info && $('ob-status').textContent === OB().off) obStatus('');
 }
+const iceRefresh=$<HTMLButtonElement>('ice-refresh');
+iceRefresh.onclick=async()=>{
+  iceRefresh.disabled=true;
+  try {await refreshServer();} finally {window.setTimeout(()=>iceRefresh.disabled=false,1200);}
+};
 setInterval(() => void refreshServer(), 20000);
 window.addEventListener('online', () => void refreshServer());
 document.addEventListener('visibilitychange', () => void refreshServer());
@@ -4480,7 +4525,7 @@ modeBtn.onclick = () => { newMode = newMode === 'survival' ? 'creative' : 'survi
 syncMode();
 $('btn-new').onclick = () => startGame($<HTMLInputElement>('seed').value, false);
 $('btn-continue').onclick = () => startGame('', true);
-$('btn-fs').onclick = () => { if (isFullscreen()) void exitFullscreen(); else void goFullscreen(); };
+$('btn-fs').onclick = () => { if (isFullscreen()) void exitFullscreen(); else void goFullscreen(isTouch()); };
 $('trade').addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('#trade-x')) closeInventory(); });
 $('btn-resume').onclick = () => resumeGame();
 const timeBtn = $('btn-time');
@@ -4651,7 +4696,7 @@ initTouch({
   active: () => mode === 'play' && !!player,
   look: (dx, dy) => {
     if (mode !== 'play' || !player) return;
-    const k = 0.0048 * (settings.tsens / 100) * shSens();
+    const k = 0.0048 * Math.max(.7,Math.min(1.16,390/Math.max(1,Math.min(innerWidth,innerHeight)))) * (settings.tsens / 100) * shSens();
     player.yaw -= dx * k;
     player.pitch = Math.max(-Math.PI / 2 + 0.01, Math.min(Math.PI / 2 - 0.01, player.pitch - dy * k));
   },
@@ -4663,7 +4708,7 @@ initTouch({
     if (bw?.sh) return; // Shooter: holding the screen only looks around (the fire button shoots)
     if (on) breakCd = 0;
     if (on && heldId() === I.BOW) mouse.right = true;
-    else if (on) mouse.left = true;
+    else if (on) {mouse.left = true;mineQueued=true;}
     else { mouse.left = false; mouse.right = false; }
   },
   tap: () => {
@@ -4722,12 +4767,13 @@ initTouch({
 });
 
 requestAnimationFrame(frame);
-requestAnimationFrame(()=>dawnStep(5));
+initUpdates(()=>mode==='title'&&!$('title').classList.contains('hidden')&&!document.pointerLockElement);
+requestAnimationFrame(()=>{(window as any).__cmReady=true;dawnStep(5)});
 }
 void boot().catch(err=>{dawnStep(0);console.error(err);});
 
 // debug/test hook
-(window as any).__game = {
+if(import.meta.env.DEV) (window as any).__game = {
   HOLD, poseHand, remoteDig, set swing(v: number) { swing = v; }, set eatT(v: number) { eating = { t: v, slot: sel, id: heldId(), latched: true, bite: 99 }; },
   start: (seed: string) => startGame(seed, false),
   get mode() { return mode; },
@@ -5598,3 +5644,26 @@ if (import.meta.env.DEV) (window as any).__cm = { start: (s: string) => startGam
     b.append(h, p, go); o.append(b); document.body.append(o);
   }
 }
+
+// Frost: do not replace the current screen, including an active pause menu.
+function mountFrost(){
+ const dialog=$<HTMLDialogElement>('ice-contact'),status=dialog.querySelector('output')!;
+ const ru=()=>getLang()==='ru';
+ function labels(){
+   document.querySelectorAll<HTMLElement>('[data-frost-ru]').forEach(el=>el.textContent=(ru()?el.dataset.frostRu:el.dataset.frostEn) || '');
+   iceRefresh.title=ru()?'Обновить статус сервера':'Refresh server status';
+   iceRefresh.setAttribute('aria-label',iceRefresh.title);
+ }
+ labels();onLanguageChange(labels);
+ document.querySelectorAll<HTMLButtonElement>('.ice-help').forEach(btn=>btn.onclick=()=>{
+   status.textContent='';if(typeof dialog.showModal==='function')dialog.showModal();else dialog.setAttribute('open','');
+ });
+ $('ice-close').onclick=()=>{if(typeof dialog.close==='function')dialog.close();else dialog.removeAttribute('open');};
+ window.addEventListener('keydown',e=>{if(dialog.hasAttribute('open')){e.stopImmediatePropagation();if(e.key==='Escape'){e.preventDefault();$('ice-close').click();}}},true);
+ $('ice-copy').onclick=async()=>{
+   try{await navigator.clipboard.writeText('cubemoor@proton.me');status.textContent=ru()?'Адрес скопирован':'Address copied';}
+   catch{const r=document.createRange();r.selectNodeContents(dialog.querySelector('strong')!);const sel=window.getSelection();sel?.removeAllRanges();sel?.addRange(r);status.textContent=ru()?'Скопируйте выделенный адрес':'Copy the selected address';}
+ };
+ document.querySelectorAll('#options .otab').forEach(t=>t.setAttribute('aria-pressed',String(t.classList.contains('on'))));
+}
+mountFrost();

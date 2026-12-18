@@ -36,3 +36,14 @@ test('only unreliable packets can be dropped under high buffer pressure',async()
  const {Mesh}=await import('../src/mesh');const mesh:any=new Mesh('me',{} as any);const sent:string[]=[];const channel={readyState:'open',bufferedAmount:50000,send:(data:string)=>sent.push(data)};
  mesh.peers.set('peer',{open:true,u:channel,r:channel});mesh.sendU('peer',{t:'p'});mesh.sendR('peer',{t:'b'});expect(sent).toEqual(['{"t":"b"}']);
 });
+test('для перегруженного канала хранится только последняя позиция',async()=>{
+ const {Mesh}=await import('../src/mesh');const m:any=new Mesh('me',{} as any);const data:number[]=[];
+ const ch=Object.assign(new EventTarget(),{readyState:'open',bufferedAmount:6000,send:(s:string)=>data.push(JSON.parse(s).x)});
+ m.peers.set('peer',{open:true,u:ch});for(let x=1;x<=12;x++)m.sendU('peer',{t:'p',x});expect(data).toEqual([]);
+ ch.bufferedAmount=0;ch.dispatchEvent(new Event('bufferedamountlow'));expect(data).toEqual([12]);
+});
+test('перегрузка определяется по активным каналам',async()=>{
+ const {Mesh}=await import('../src/mesh');const m:any=new Mesh('me',{} as any);expect(m.busy).toBe(false);
+ m.peers.set('a',{open:true,u:{bufferedAmount:9000}});expect(m.busy).toBe(true);
+ for(const id of ['b','c'])m.peers.set(id,{open:true,u:{bufferedAmount:0}});expect(m.busy).toBe(false);
+});

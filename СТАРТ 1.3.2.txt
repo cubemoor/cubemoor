@@ -1,0 +1,19 @@
+CubeMoor 1.3.2 | Frost Mix | Исходники, без node_modules и dist
+
+Главное меню > Новый год: включить зимнюю музыку. Громкость: Настройки > Звук.
+Трек public/music/frost26.mp3: Cheerful Christmas Time (CubeMoor Frost Mix 2026).
+Основа: Tarush Singhal, Cheerful Christmas Time (2024), CC0.
+https://opengameart.org/content/cheerful-christmas-time
+Добавлены синтезированные ударные, бубенцы и стереоэхо, длина около 1:51.
+Поддержка: рядом с обновлением, в настройках и на экране сервера. Почтовое приложение открывается по нажатию, автоматической отправки нет.
+
+Сборка GitHub Pages и фиксация зависимостей:
+1. Сохраните структуру репозитория, включая .github и game/.env.pages. Node 22.16.0 (nvm use из game).
+2. Перед первой публикацией в чистой папке game выполните:
+npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+npm ci --include=optional
+npm run build:pages
+3. Добавьте game/package-lock.json в Git вместе с изменениями. В дальнейшем используйте только npm ci --include=optional и npm run build:pages для той же среды. Выход: game/dist.
+Альтернатива: при первом запуске Actions без lock-файла скачайте артефакт cubemoor-lock и добавьте извлечённый package-lock.json в game/ в репозитории. До этого Actions будет создавать файл заново. Зависимости первого уровня закреплены в package.json, но без сохранённого lock-файла транзитивные зависимости могут меняться.
+Сравнивайте один коммит, Node/npm, режим pages и значения переменных окружения. После правок кода новый хеш JS нормален.
+Проверка: bun test из game. Проверьте на телефоне и ПК отображение меню, вход на сервер и смену музыки. Сервер и аккаунты не перенастраивались.

@@ -39,6 +39,8 @@ export function apiBases(): string[] {
 export const API_BASE: string = apiBases()[0];
 
 /** client build: the game-mode servers refuse older ones (they had known holes) and ask for a reload */
+import {Cadence} from './cadence';
+import {networkDelay,positionGap} from './runtime131';
 export const CLIENT_BUILD = 2;
 
 // ------------------------------------------------------------------ transports
@@ -490,9 +492,9 @@ export class OnlineSession {
     const k = m.t === 'p' || m.t === 'pg' ? String(m.t) : m.t === 'x' && !m.to && (m.k === 'ms' || m.k === 'eq') ? 'x' + m.k : '';
     const i = k ? this.outQ.findIndex((q) => q.k === k) : -1;
     if (i >= 0) this.outQ[i].m = m; else this.outQ.push({ k, m });
-    const wait = this.ws instanceof WebSocket ? (k === 'p' ? 40 : 60) : this.ws instanceof AppwriteSocket ? (k === 'p' ? 16 : 35) : !this.eco ? 500 : k ? 700 : 350;
+    const wait = this.ws instanceof WebSocket ? (k === 'p' ? 10 : 45) : this.ws instanceof AppwriteSocket ? (k === 'p' ? 4 : 35) : !this.eco ? 500 : k ? 700 : 350;
     const due = performance.now() + wait;
-    if (!this.outT || due < this.outDue - 30) { clearTimeout(this.outT); this.outDue = due; this.outT = window.setTimeout(() => this.flushOut(), wait); }
+    if (!this.outT || due < this.outDue - 5) { clearTimeout(this.outT); this.outDue = due; this.outT = window.setTimeout(() => this.flushOut(), wait); }
   }
   private flushOut() {
     clearTimeout(this.outT); this.outT = 0;
@@ -567,19 +569,25 @@ export class OnlineSession {
   }
 
   private lastPosAt = 0;
+  private confirmStop=false;
   tick(dt: number, p: { x: number; y: number; z: number; yaw: number; pitch: number; sneak: boolean; dead?: boolean; creative?: boolean }) {
     if (this.dead) return;
     this.tPos += dt; this.tEdit += dt;
     // 1.1.1: fewer packets (Cloudflare request limit): alone on the server - every 3 s, nobody within 80 blocks - ~1 s,
     // somebody close - 5 a second (bundled with everything else)
     const eco = this.eco;
-    const fast = this.ws instanceof WebSocket || (this.meshCount ?? 0) > 0; // direct socket: send positions 10 times a second
-    const gap = this.players.size <= 1 ? (eco ? 6 : 3) : this.nearDist(p.x, p.z) > 80 ? (eco ? 2.5 : 1.2) : eco ? 0.5 : fast ? 0.1 : 0.3;
+    const peers=this.meshCount??0;
+    const congested=this.ws instanceof AppwriteSocket ? this.ws.directBusy : this.ws instanceof WebSocket && this.ws.bufferedAmount>32768;
+    const fast = this.ws instanceof WebSocket || peers > 0; // direct socket: send positions 10 times a second
+    const gap = this.players.size <= 1 ? (eco ? 6 : 3) : this.nearDist(p.x, p.z) > 80 ? (eco ? 2.5 : 1.2) : eco ? 0.5 : fast ? positionGap(peers,congested) : 0.3;
     if (this.tPos >= gap) {
-      this.tPos = 0;
+      this.tPos = Math.min(this.tPos-gap,gap*.5);
       const sig = `${p.x.toFixed(2)},${p.y.toFixed(2)},${p.z.toFixed(2)},${p.yaw.toFixed(2)},${p.pitch.toFixed(2)},${+p.sneak},${+!!p.dead},${+!!p.creative}`;
-      // a standing player still reports once a second (1.1.1: used to be random - a long silence made the server think the game was frozen)
-      if (sig !== this.lastPos || performance.now() - this.lastPosAt > (eco ? 12000 : this.mini ? 2500 : 4000)) {
+      // A single duplicate after stopping covers a lost final unordered position.
+      const elapsed=performance.now()-this.lastPosAt;
+      const changed=sig!==this.lastPos;
+      if(changed || (this.confirmStop && peers>0 && !congested && elapsed>=180) || elapsed>(eco?12000:this.mini?2500:4000)){
+        this.confirmStop=changed&&peers>0&&gap<.5;
         this.lastPos = sig; this.lastPosAt = performance.now();
         this.send({ t: 'p', x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), yw: +p.yaw.toFixed(3), pt: +p.pitch.toFixed(3), sn: p.sneak ? 1 : 0, dd: p.dead ? 1 : 0, ...(p.creative ? { cr: 1 } : {}) });
       }
@@ -696,7 +704,10 @@ export class Remote {
   tx: number; ty: number; tz: number; tyaw: number; tpitch: number;
   /** received positions (time-stamped): drawn ~120 ms in the past and interpolated, so movement is smooth even with jittery networks */
   buf: { t: number; x: number; y: number; z: number; yaw: number; pitch: number }[] = [];
-  gap = 250;
+  readonly cadence=new Cadence();
+  gap = 120;
+  jitter = 10;
+  renderTime = 0;
   ipitch = 0;
   x: number; y: number; z: number; yaw: number;
   seen = performance.now();
@@ -1007,10 +1018,15 @@ export class RemotePlayers {
     const now = performance.now();
     r.seen = now;
     // teleport / respawn: no sliding across the map
-    if (Math.hypot(s.x - r.tx, s.y - r.ty, s.z - r.tz) > 12) { r.buf.length = 0; r.x = s.x; r.y = s.y; r.z = s.z; }
+    if (Math.hypot(s.x - r.tx, s.y - r.ty, s.z - r.tz) > 12) { r.buf.length = 0; r.cadence.reset(); r.gap=120;r.jitter=10;r.renderTime=0; r.x = s.x; r.y = s.y; r.z = s.z; }
     r.tx = s.x; r.ty = s.y; r.tz = s.z; r.tyaw = s.yaw; r.tpitch = s.pitch;
     const lt = r.buf.length ? r.buf[r.buf.length - 1].t : 0;
-    if (lt && now - lt < 1300) r.gap += (now - lt - r.gap) * 0.2; // typical time between packets (depends on the sender's connection)
+    if(lt)r.cadence.observe(now-lt);
+    if(lt && now-lt>=8 && now-lt<1300){
+      const delta=now-lt-r.gap;
+      r.jitter+=(Math.min(160,Math.abs(delta))-r.jitter)*.15;
+      r.gap+=delta*(delta<0 ? .32 : .16);
+    } // typical time between packets (depends on the sender's connection)
     r.buf.push({ t: now, x: s.x, y: s.y, z: s.z, yaw: s.yaw, pitch: s.pitch });
     if (r.buf.length > 12) r.buf.splice(0, r.buf.length - 12);
     r.dead = s.dead;
@@ -1075,8 +1091,9 @@ export class RemotePlayers {
     {
       const px = r.x, pz = r.z;
       {
-        // snapshot interpolation: render 120 ms behind the newest packet
-        const b = r.buf, rt = now - Math.min(1200, Math.max(160, r.gap * 1.3 + 50));
+        // Never rewind when jitter suddenly increases.
+        const b=r.buf, rt=Math.max(r.renderTime,now-r.cadence.delay(networkDelay(r.gap,r.jitter)));
+        r.renderTime=rt;
         let tx = r.tx, ty = r.ty, tz = r.tz, tyaw = r.tyaw, tp = r.tpitch;
         if (b.length >= 2) {
           let i = b.length - 1;
@@ -1090,7 +1107,7 @@ export class RemotePlayers {
             tyaw = a.yaw + dyw * Math.min(1, f); tp = a.pitch + (c.pitch - a.pitch) * Math.min(1, f);
           }
         }
-        const k = r.snap ? 1 : Math.min(1, dt * 25); // tiny extra smoothing against frame hitches
+        const k = r.snap ? 1 : 1-Math.exp(-34*dt); // tiny extra smoothing against frame hitches
         r.x += (tx - r.x) * k; r.y += (ty - r.y) * k; r.z += (tz - r.z) * k;
         let dy = tyaw - r.yaw;
         dy = Math.atan2(Math.sin(dy), Math.cos(dy));
@@ -1100,11 +1117,13 @@ export class RemotePlayers {
       r.root.position.set(r.x, r.y - (r.sneak ? 0.12 : 0), r.z);
       const mdx = r.x - px, mdz = r.z - pz;
       const sp = Math.hypot(mdx, mdz) / Math.max(dt, 1e-3);
-      r.speed += (Math.min(sp, 8) - r.speed) * Math.min(1, dt * 8);
+      const strideSpeed=sp<.065||sp>20?0:Math.min(sp,8);
+      r.speed += (strideSpeed - r.speed) * (1-Math.exp(-16*dt));
       // Minecraft limb swing: distance driven, legs cos(limb*0.6662)*1.4*amount, arms opposite
       const tAmt = Math.min(1, (r.speed / 20) * 4);
-      r.amt += (tAmt - r.amt) * Math.min(1, dt * 8);
-      r.phase += r.amt * dt * 20;
+      r.amt += (tAmt - r.amt) * (1-Math.exp(-15*dt));
+      if(r.amt<.002&&strideSpeed===0)r.amt=0;
+      r.phase += strideSpeed*dt*(r.sneak?4.4:3.6);
       r.age += dt;
       const lc = Math.cos(r.phase * 0.6662);
       const legSw = lc * 1.4 * r.amt, armSw = lc * r.amt;
@@ -1113,7 +1132,7 @@ export class RemotePlayers {
       if (r.speed > 0.6) {
         let mv = Math.atan2(-mdx, -mdz);
         if (Math.abs(wrap(mv - r.yaw)) > Math.PI * 0.6) mv = wrap(mv + Math.PI); // walking backwards
-        r.bodyYaw += wrap(mv - r.bodyYaw) * Math.min(1, dt * 8);
+        r.bodyYaw += wrap(mv - r.bodyYaw) * (1-Math.exp(-11*dt));
       }
       const off = wrap(r.yaw - r.bodyYaw), lim = 1.2;
       if (off > lim) r.bodyYaw = wrap(r.yaw - lim); else if (off < -lim) r.bodyYaw = wrap(r.yaw + lim);

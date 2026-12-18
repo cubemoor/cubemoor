@@ -4,3 +4,5 @@ Source: https://incompetech.com/music/royalty-free/mp3-royaltyfree/Dreams%20Beco
 Licensed under Creative Commons: By Attribution 4.0 License
 https://creativecommons.org/licenses/by/4.0/
 Changes: 9-second excerpt (1.48–10.48 s), gain adjustment, fade-in and fade-out, MP3 re-encode. Only the excerpt is covered by this notice.
+
+Compact: additional MP3 encode at 48 kbps, 24 kHz stereo.

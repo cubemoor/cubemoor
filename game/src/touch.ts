@@ -39,7 +39,7 @@ export interface TouchApi {
 }
 
 import { pix } from './pixicons';
-import nipplejs from 'nipplejs';
+
 const SVG = { wave: 'wave', shop: 'shop', jump: 'jump', down: 'down', sneak: 'sneak', pause: 'pause', bag: 'bag', chat: 'chat', users: 'users', fly: 'fly', drop: 'drop', fs: 'fs', fsx: 'fsx', mine: 'mine', use: 'use' };
 const ic = (name: string) => pix(name);
 
@@ -88,15 +88,15 @@ export function initTouch(api: TouchApi) {
     };
     // ---- scale + hotbar fit
     let tcs = 1;
-    let makeStick: (() => void) | null = null;
+
     const fit = () => {
       const vw = window.innerWidth, vh = window.innerHeight;
       const s = Math.min(vh>vw?vw/350:Math.min(vh/335,vw/570), Math.max(0.78,Math.min(1.26,Math.min(vw,vh)/390)*api.btnScale()));
       root.classList.toggle("lefty",api.lefty());
-      const changed = Math.abs(s - tcs) > 0.001;
+
       tcs = s;
       document.documentElement.style.setProperty('--tcs', String(s));
-      if (changed) makeStick?.();
+
       // 1.1.2: upright phone: no buttons beside the hotbar, so it may use (almost) the full width — bigger slots
       const hs = vh>vw ? Math.min(1,(vw-18)/520) : Math.max(0.4, Math.min(1,(vw-354*s-32)/520));
       document.documentElement.style.setProperty('--hs', String(hs));
@@ -108,103 +108,75 @@ export function initTouch(api: TouchApi) {
     // cached: reading the computed style on every finger move forced a style recalculation (jank on phones)
     const scale = () => tcs;
 
-    // ---- movement stick (nipplejs, 1.0.9): appears under the thumb anywhere on the left part of the screen and FOLLOWS the
-    // thumb when it slides past the edge, so the stick never "runs out"; pushed to the edge = sprint
-    let stickOn = false;
-    let nip: ReturnType<typeof nipplejs.create> | null = null;
-    let running=false;
-    const stickMove = (vx: number, vy: number, force: number) => {
-      const m = Math.min(1, force);
-      if (m < 0.13) { running=false;api.move(0, 0); moveZone.classList.remove('run'); return; }
-      const l = Math.hypot(vx, vy) || 1, k = Math.min(1, (m - 0.12) / 0.78); // dead zone, then full speed from 90 %
-      const f = (vy / l) * k, st = (vx / l) * k;
-      const run=running ? m>0.73 && f>0.5 : m>0.91 && f>0.68;
-      if(run&&!running)api.vibe(9);running=run;
-      api.move(f, st, run);
-      moveZone.classList.toggle('run', run);
-    };
-    makeStick = () => {
-      try { nip?.destroy(); } catch { /* */ }
-      nip = null;
-      if (stickOn) { stickOn = false; api.move(0, 0); }
-      const sz = Math.round(BASE_SIZE.stick * scale());
-      nip = nipplejs.create({
-        zone: moveZone, mode: 'dynamic', size: sz, threshold: 0.05, fadeTime: 90, follow: true, multitouch: false, maxNumberOfJoysticks: 1,
-        restOpacity: 0.9, color: { front: 'rgba(255,255,255,.62)', back: 'rgba(20,24,32,.42)' },
-      });
-      nip.on('start', () => { stickOn = true; stickEl.classList.add('act'); api.vibe(6); });
-      nip.on('move', (e) => { const d = e.data; stickMove(d.vector.x, d.vector.y, d.force); });
-      nip.on('end', () => { running=false;stickOn = false; api.move(0, 0); stickEl.classList.remove('act'); moveZone.classList.remove('run'); });
-    };
-    makeStick();
-    // the resting stick (where it is drawn when not touched) is only a hint now
-    const setStick = (_x: number, _y: number, show: boolean) => stickEl.classList.toggle('act', show);
-    const resetStick = () => { if (stickOn) makeStick?.(); api.move(0, 0); setStick(0, 0, false); knob.style.transform = 'translate(0,0)'; };
-
-    // ---- look pad: the rest of the screen. Coalesced events (smooth on 120 Hz screens), a light speed curve
-    // (slow = precise aim, a fast swipe turns around), tap = use / hit, hold = mine
-    type Look = { id: number; x: number; y: number; sx: number; sy: number; t: number; lt: number; moved: boolean; held: boolean; timer: number };
-    let lk: Look | null = null;
-    const lookBy = (dx: number, dy: number, dtMs: number) => {
-      const v = Math.hypot(dx, dy) / Math.max(4, dtMs); // px per ms
-      const g=0.80+Math.min(0.58,Math.max(0,v-0.20)*0.46);
-      api.look(dx * g, dy * g);
-    };
-    /** a finger dragged on a button (jump / mine / use) also turns the camera, like Minecraft Bedrock */
-    const dragLook = (b: HTMLElement) => {
-      let st: { id: number; x: number; y: number; t: number } | null = null;
-      b.addEventListener('pointerdown', (e) => { st = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now() }; });
-      b.addEventListener('pointermove', (e) => {
-        if (!st || e.pointerId !== st.id || !api.active()) return;
-        const now = performance.now();
-        lookBy(e.clientX - st.x, e.clientY - st.y, now - st.t);
-        st.x = e.clientX; st.y = e.clientY; st.t = now;
-      });
-      const up = () => { st = null; };
-      b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up);
-    };
-    look.addEventListener('contextmenu', (e) => e.preventDefault());
-    moveZone.addEventListener('contextmenu', (e) => e.preventDefault());
-    look.addEventListener('pointerdown', (e) => {
-      if (e.pointerType === 'mouse' || !api.active()) return;
-      e.preventDefault();
-      if (lk) return;
-      try { look.setPointerCapture(e.pointerId); } catch { /* */ }
-      const now = performance.now();
-      const l: Look = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: now, lt: now, moved: false, held: false, timer: 0 };
-      l.timer = window.setTimeout(() => { if (lk === l && !l.moved) { l.held = true; api.hold(true); api.vibe(10); } }, 300);
-      lk = l;
-    });
-    look.addEventListener('pointermove', (e) => {
-      if (!lk || e.pointerId !== lk.id) return;
-      const evs = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [];
-      const last = evs.length ? evs[evs.length - 1] : e;
-      const now = performance.now();
-      if(!lk.moved && !lk.held && Math.hypot(last.clientX-lk.sx,last.clientY-lk.sy)<5*scale())return;
-      lookBy(last.clientX - lk.x, last.clientY - lk.y, now - lk.lt);
-      lk.x = last.clientX; lk.y = last.clientY; lk.lt = now;
-      // a little wobble of the finger is still a tap / a hold (mining), not a camera turn
-      if (!lk.moved && Math.hypot(last.clientX - lk.sx, last.clientY - lk.sy) > 7 * scale()) { lk.moved = true; if (!lk.held) clearTimeout(lk.timer); }
-    });
-    const end = (e: PointerEvent) => {
-      if (lk && e.pointerId === lk.id) {
-        const l = lk; lk = null;
-        clearTimeout(l.timer);
-        if (l.held) api.hold(false);
-        else if (!l.moved && e.type === 'pointerup' && performance.now() - l.t < 300) api.tap();
-      }
-    };
-    look.addEventListener('pointerup', end);
-    look.addEventListener('pointercancel', end);
-    look.addEventListener('lostpointercapture', end);
+    // Independent pointer ownership: walk, turn and jump simultaneously.
+    let stickOn=false, owner=-1, ox=0, oy=0, running=false;
     const releases=new Set<()=>void>();
-    const resetAll = () => { for(const release of releases)release();running=false;moveZone.classList.remove('run');resetStick(); if (lk) { clearTimeout(lk.timer); if (lk.held) api.hold(false); } lk = null; };
-    window.addEventListener('blur', resetAll);
-    // 1.1.2: phone locked / app switched / a call came in: let go of everything and open the pause menu
-    document.addEventListener('visibilitychange', () => { if (document.hidden) { resetAll(); if (api.active()) api.pause(); } });
-    // safety net: when no finger is on the screen any more, nothing may stay pressed
-    window.addEventListener('touchend', (e) => { if (e.touches.length === 0 && (stickOn || lk)) resetAll(); }, { capture: true });
-    window.addEventListener('touchcancel', (e) => { if (e.touches.length === 0) resetAll(); }, { capture: true });
+    function resetStick(){
+      owner=-1; stickOn=running=false; api.move(0,0,false);
+      stickEl.classList.remove('act'); moveZone.classList.remove('run');
+      for(const v of ['--sx','--sy'])stickEl.style.removeProperty(v);
+      knob.style.transform='';
+    }
+    function paint(){stickEl.style.setProperty('--sx',ox+'px');stickEl.style.setProperty('--sy',oy+'px');}
+    moveZone.onpointerdown=e=>{
+      if(!api.active()||stickOn||api.dpad())return;
+      e.preventDefault(); owner=e.pointerId; stickOn=true; ox=e.clientX; oy=e.clientY;
+      paint();stickEl.classList.add('act');api.vibe(5);
+      try{moveZone.setPointerCapture(owner)}catch{resetStick()}
+    };
+    moveZone.onpointermove=e=>{
+      if(e.pointerId!==owner)return;
+      if(!api.active()){resetStick();return}
+      const dx=e.clientX-ox,dy=e.clientY-oy,d=Math.hypot(dx,dy)||0.001;
+      const radius=Math.max(24,46*tcs), amount=Math.min(1,d/radius);
+      const x=dx/d,y=dy/d, speed=Math.max(0,Math.min(1,(amount-.14)/.74));
+      if(d>radius){ox+=x*(d-radius);oy+=y*(d-radius);paint()}
+      const run=-y>.68 && amount>(running ? .76 : .94);
+      if(run&&!running)api.vibe(8); running=run;
+      moveZone.classList.toggle('run',run);
+      knob.style.transform=`translate(${x*amount*radius*.7}px,${y*amount*radius*.7}px)`;
+      api.move(-y*speed,x*speed,run);
+    };
+    for(const type of ['pointerup','pointercancel','lostpointercapture'] as const)
+      moveZone.addEventListener(type,e=>{if(e.pointerId===owner)resetStick()});
+    let lk:{id:number;x:number;y:number;stamp:number;drag:boolean;held:boolean;timer:number}|null=null;
+    function finishLook(tap=false){
+      const p=lk;lk=null;if(!p)return;clearTimeout(p.timer);
+      if(p.held)api.hold(false);else if(tap&&!p.drag&&api.active())api.tap();
+    }
+    look.onpointerdown=e=>{
+      if(lk||!api.active()||e.pointerType==='mouse')return;
+      e.preventDefault();try{look.setPointerCapture(e.pointerId)}catch{return}
+      const p=lk={id:e.pointerId,x:e.clientX,y:e.clientY,stamp:e.timeStamp,drag:false,held:false,timer:0};
+      p.timer=window.setTimeout(()=>{
+        if(lk===p&&!lk.drag&&api.active()){lk.held=true;api.hold(true);api.vibe(9)}
+      },280);
+    };
+    look.onpointermove=e=>{
+      if(!lk||e.pointerId!==lk.id||!api.active())return;
+      const dx=e.clientX-lk.x,dy=e.clientY-lk.y;
+      if(!lk.drag&&Math.hypot(dx,dy)<Math.max(6,8*tcs))return;
+      const dist=Math.hypot(dx,dy);
+      const speed=dist/Math.max(5,e.timeStamp-lk.stamp);
+      const gain=(.72+Math.min(.44,speed*.35))*(lk.drag?1:Math.max(.15,1-Math.max(6,8*tcs)/Math.max(1,dist)));
+      lk.drag=true;clearTimeout(lk.timer);lk.x=e.clientX;lk.y=e.clientY;lk.stamp=e.timeStamp;
+      api.look(dx*gain,dy*gain);
+    };
+    for(const type of ['pointerup','pointercancel','lostpointercapture'] as const)
+      look.addEventListener(type,e=>{if(lk?.id===e.pointerId)finishLook(type==='pointerup')});
+    for(const zone of [look,moveZone])zone.oncontextmenu=e=>e.preventDefault();
+    function dragLook(b:HTMLElement){
+      let id=-1,x=0,y=0;
+      b.onpointerdown=e=>{if(id<0){id=e.pointerId;x=e.clientX;y=e.clientY}};
+      b.onpointermove=e=>{if(e.pointerId===id&&api.active()){api.look(e.clientX-x,e.clientY-y);x=e.clientX;y=e.clientY}};
+      releases.add(()=>{id=-1});
+      for(const type of ['pointerup','pointercancel','lostpointercapture'] as const)b.addEventListener(type,e=>{if(id===e.pointerId)id=-1});
+    }
+    function resetAll(){for(const release of releases)release();resetStick();finishLook();root.classList.remove('expanded')}
+    window.addEventListener('blur',resetAll);
+    window.addEventListener('pagehide',resetAll);
+    window.addEventListener('touchcancel',e=>{if(!e.touches.length)resetAll()},{passive:true});
+    document.addEventListener('visibilitychange',()=>{if(document.hidden){resetAll();if(api.active())api.pause()}});
 
     // ---- buttons (every control is placed by the layout: default positions or the player's own)
     const mk = (cls: string, icon: string, label: string, lid: string) => {
@@ -229,6 +201,9 @@ export function initTouch(api: TouchApi) {
       releases.add(release);
       for(const type of ['pointerup','pointercancel','lostpointercapture'] as const)b.addEventListener(type,e=>{if(e.pointerId===owner)release();});
     };
+    const more=mk('sm','bag','Ещё','more');more.textContent='•••';
+    press(more,()=>{root.classList.toggle('expanded')});
+    look.addEventListener('pointerdown',e=>{if(root.classList.contains('expanded')){e.stopImmediatePropagation();root.classList.remove('expanded')}},true);
     const bPlayers = mk('sm', SVG.users, 'Players', 'players');
     const bChat = mk('sm', SVG.chat, 'Chat', 'chat');
     const bShop = mk('sm', SVG.shop, 'Shop', 'shop');
@@ -243,7 +218,7 @@ export function initTouch(api: TouchApi) {
     press(bMic, () => api.key('KeyV', true), () => api.key('KeyV', false));
     bMic.addEventListener('lostpointercapture', () => { if (bMic.classList.contains('down')) { bMic.classList.remove('down'); api.key('KeyV', false); } });
     press(bSpk, () => api.key('KeyM', true), () => api.key('KeyM', false));
-    const canFs = !!(document.documentElement.requestFullscreen || (document.documentElement as unknown as { webkitRequestFullscreen?: unknown }).webkitRequestFullscreen);
+    const canFs = !!(document.fullscreenEnabled || (document.documentElement as unknown as { webkitRequestFullscreen?: unknown }).webkitRequestFullscreen);
     press(bFs, () => { if (isFullscreen()) void exitFullscreen(); else void goFullscreen(); });
     document.addEventListener('fullscreenchange', () => { bFs.innerHTML = ic(isFullscreen() ? SVG.fsx : SVG.fs); setTimeout(fit, 200); });
     press(bPlayers, () => api.key('Tab', true), () => api.key('Tab', false));
@@ -303,6 +278,7 @@ export function initTouch(api: TouchApi) {
       for (const [n, el] of Object.entries(cells)) el.classList.toggle('down', n === k);
       if (k === 'u' && was === '') { const t2 = performance.now(); sprint = t2 - lastUp < 320; lastUp = t2; }
       if (k === '' || k === 'd' || k === 'l' || k === 'r' || k === 'c') sprint = false;
+      if (was==='c' && api.flying())api.key('ShiftLeft',false);
       if (k === 'c' && was === '') toggleSneak();
       dpad.classList.toggle('fwd', k === 'u' || k === 'ul' || k === 'ur');
       const [f, st] = dpMove[k] ?? [0, 0];
@@ -320,6 +296,7 @@ export function initTouch(api: TouchApi) {
     dpad.addEventListener('contextmenu', (e) => e.preventDefault());
     dpad.addEventListener('pointerdown', (e) => {
       e.preventDefault(); e.stopPropagation();
+      if(dpId!==-1||!api.active())return;
       try { dpad.setPointerCapture(e.pointerId); } catch { /* */ }
       dpId = e.pointerId;
       dpSet(dpHit(e.clientX, e.clientY));
@@ -328,11 +305,15 @@ export function initTouch(api: TouchApi) {
     const dpEnd = (e: PointerEvent) => { if (e.pointerId === dpId) { dpId = -1; dpSet(''); } };
     dpad.addEventListener('pointerup', dpEnd); dpad.addEventListener('pointercancel', dpEnd); dpad.addEventListener('lostpointercapture', dpEnd);
 
+    for(const b of [bFs,bPlayers,bMic,bSpk,bFly,bDrop,bShop,bChat,bNade,bSwap])b.classList.add('secondary');
+    releases.add(()=>{dpId=-1;dpSet('');if(sneakOn){sneakOn=false;api.key('ShiftLeft',false)}});
     // ---- layout
     const els: Record<string, HTMLElement> = { mic: bMic, spk: bSpk, players: bPlayers, chat: bChat, shop: bShop, inv: bInv, fs: bFs, pause: bPause, fly: bFly, drop: bDrop, sneak: bSneak, jump: bJump, mine: bMine, use: bUse, fire: bFire, fire2: bFire2, aim: bAim, reload: bReload, nade: bNade, swap: bSwap, dpad, stick: stickEl.querySelector('.base') as HTMLElement };
     applyLayout = () => {
       const vw = window.innerWidth, vh = window.innerHeight, s = scale();
       const L = currentLayout(vw, vh, s);
+      more.style.cssText=`width:${46*s}px;height:${46*s}px;right:${10+104*s}px;top:10px`;
+
       for (const [id, el] of Object.entries(els)) {
         const it = L[id]; if (!it) continue;
         const size = BASE_SIZE[id] * s * it.s;
@@ -362,8 +343,14 @@ export function initTouch(api: TouchApi) {
     };
     let hbP = -1, hbT = 0, hbX = 0, hbY = 0, hbLast = -1;
     const hbEnd = () => { hbP = -1; clearTimeout(hbT); };
+    releases.add(hbEnd);
+    let oldWidth=innerWidth,oldHeight=innerHeight;
+    window.addEventListener('resize',()=>{
+      if(Math.abs(innerWidth-oldWidth)>48||Math.abs(innerHeight-oldHeight)>135)resetAll();
+      oldWidth=innerWidth;oldHeight=innerHeight;
+    });
     hb.addEventListener('pointerdown', (e) => {
-      if (e.pointerType === 'mouse') return;
+      if (e.pointerType === 'mouse'||hbP!==-1||!api.active()) return;
       const i = slotAt(e.clientX, e.clientY);
       if (i < 0) return;
       e.preventDefault(); api.select(i);
@@ -378,10 +365,11 @@ export function initTouch(api: TouchApi) {
       if (Math.hypot(e.clientX - hbX, e.clientY - hbY) > 10) clearTimeout(hbT);
       if (i >= 0 && i !== hbLast) { hbLast = i; api.select(i); api.vibe(8); }
     });
-    hb.addEventListener('pointerup', hbEnd); hb.addEventListener('pointercancel', hbEnd); hb.addEventListener('lostpointercapture', hbEnd);
+    for(const type of ['pointerup','pointercancel','lostpointercapture'] as const)hb.addEventListener(type,e=>{if(e.pointerId===hbP)hbEnd()});
 
     // ---- state sync (visibility of context buttons)
-    setInterval(() => {
+    const syncPad=()=>{
+      if(!api.active())root.classList.remove('expanded');
       const fly = api.flying(), dp = api.dpad();
       bFs.classList.toggle('hidden', !canFs);
       bFly.classList.toggle('hidden', !api.creative());
@@ -407,10 +395,11 @@ export function initTouch(api: TouchApi) {
       bMine.classList.toggle('hidden', !api.actions() || sh);
       bUse.classList.toggle('hidden', !api.actions() || sh);
       for (const b of [bFire, bFire2, bAim, bReload, bNade, bSwap]) b.classList.toggle('hidden', !sh);
+      bFire2.classList.add('hidden');
       bAim.classList.toggle('on', sh && api.shAim());
       bDrop.classList.toggle('hidden', sh);
       wake(api.active() && !document.hidden);
-    }, 350);
+    };syncPad();setInterval(syncPad,150);
 
     // no page zoom / scroll / pull-to-refresh while playing
     document.addEventListener('gesturestart', (e) => e.preventDefault());
@@ -421,7 +410,7 @@ export function initTouch(api: TouchApi) {
 // ---------------------------------------------------------------- layout (default + saved by the player)
 type LItem = { x: number; y: number; s: number };
 type Layout = Record<string, LItem>;
-const LKEY = 'cubemoor.tclayout';
+const LKEY = 'cubemoor.tclayout131';
 const layoutKey=()=>innerHeight>innerWidth?LKEY+'.portrait':LKEY;
 const canMirror=(id:string)=>!['fs','pause','inv','players','chat','shop','spk'].includes(id);
 const BASE_SIZE: Record<string, number> = { mic: 54, spk: 46, players: 46, chat: 46, shop: 46, inv: 46, fs: 46, pause: 46, fly: 46, drop: 46, sneak: 58, jump: 80, mine: 62, use: 62, fire: 84, fire2: 60, aim: 60, reload: 48, nade: 54, swap: 44, dpad: 162, stick: 116 };
@@ -433,8 +422,9 @@ function defaultLayout(vw: number, vh: number, s: number): Layout {
   const at = (id: string, x: number, y: number) => { L[id] = { x: x / vw, y: y / VH, s: 1 }; };
   const portrait=vh>vw;
   const top=10+23*s;
-  const pitch=Math.min(52*s,(vw-14-46*s)/6);
-  ['pause','inv','fs','chat','shop','players','spk'].forEach((id,i)=>at(id,vw-10-23*s-i*pitch,top));
+  const pitch=52*s;
+  ['pause','inv'].forEach((id,i)=>at(id,vw-10-23*s-i*pitch,top));
+  ['fs','chat','shop','players','spk'].forEach((id,i)=>at(id,vw-10-23*s-i*pitch,top+pitch));
   const bottom=portrait?Math.min(110,50+62*Math.min(1,(vw-18)/520)):12;
   vh-=bottom;
   const right=vw-12;
@@ -444,7 +434,7 @@ function defaultLayout(vw: number, vh: number, s: number): Layout {
   at('use',right-44*s,vh-132*s);
   at('fly',right-46*s,vh-204*s);
   at('drop',right-126*s,vh-193*s);
-  at('mic',14+29*s,vh-222*s);
+  at('mic',vw-10-289*s,top+pitch);
   const ay=vh-253*s;
   // 1.1.2 Shooter: fire where the pickaxe is, aim where the use button is, the small ones around the jump button; a second fire button on the left
   at('fire', vw - 26 - 112 * s, Math.max(top + 60 * s, ay + 4 * s));

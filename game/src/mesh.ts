@@ -48,6 +48,11 @@ export class Mesh {
 
   /** is there a working direct channel to this player? */
   connected(id: string): boolean { return !!this.peers.get(id)?.open; }
+  get busy(){
+    let total=0,slow=0;
+    for(const p of this.peers.values())if(p.open&&p.u){total++;if(p.u.bufferedAmount>3072)slow++}
+    return slow>0&&slow*2>=total;
+  }
   get openCount(): number { let n = 0; for (const p of this.peers.values()) if (p.open) n++; return n; }
   get supported(): boolean { return typeof RTCPeerConnection !== 'undefined'; }
 
@@ -156,10 +161,33 @@ export class Mesh {
   sendR(to: string | null, o: unknown) { this.put('r', to, o); }
   /** unreliable, unordered (positions, voice) */
   sendU(to: string | null, o: unknown) { this.put('u', to, o); }
+  private pendingPos=new WeakMap<RTCDataChannel,{value:string;at:number}>();
+  private queuePosition(ch:RTCDataChannel,value:string){
+    const entry=this.pendingPos.get(ch);
+    if(entry){entry.value=value;entry.at=performance.now();return}
+    const state={value,at:performance.now()};this.pendingPos.set(ch,state);
+    ch.bufferedAmountLowThreshold=768;
+    const drained=()=>{
+      ch.removeEventListener('bufferedamountlow',drained);
+      if(this.pendingPos.get(ch)!==state)return;
+      this.pendingPos.delete(ch);
+      if(!this.dead&&ch.readyState==='open'&&performance.now()-state.at<350){
+        try{ch.send(state.value)}catch{ /* peer left */ }
+      }
+    };
+    ch.addEventListener('bufferedamountlow',drained);
+    if(ch.bufferedAmount<=768)drained();
+  }
   private put(kind: 'r' | 'u', to: string | null, o: unknown) {
     const s = JSON.stringify(o);
     for (const p of this.targets(to)) {
       const ch = kind === 'r' ? p.r : p.u;
+      if(kind==='u' && ch?.readyState==='open' && (o as {t?:string})?.t==='p'){
+        if(ch.bufferedAmount>3072||this.pendingPos.has(ch)){
+          if(typeof ch.addEventListener==='function')this.queuePosition(ch,s);
+          continue;
+        }
+      }
       if (ch && ch.readyState === 'open' && (kind === 'r' || ch.bufferedAmount < 16_384)) { try { ch.send(s); } catch { /* channel closing */ } }
     }
   }

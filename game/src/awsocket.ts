@@ -104,6 +104,7 @@ export class AppwriteSocket {
     return r.n <= max;
   }
 
+  get directBusy(){return this.mesh?.busy??false}
   get directCount() { return this.mesh?.openCount ?? 0; }
   private probing = false;
   private probeVersion = 0;

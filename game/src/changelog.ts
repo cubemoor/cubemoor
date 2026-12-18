@@ -6,8 +6,15 @@ interface Entry { v: string; date: string; done?: string; tag?: { en: string; ru
 const L = (en: string, ru: string) => ({ en, ru });
 
 export const CHANGELOG: Entry[] = [
+  {v:'1.3.2',date:'2026-12-19',tag:L('latest','новое'),
+    n:[L('Contact support and try Frost Mix 2026 in New Year mode','Окно поддержки и Frost Mix 2026 в режиме «Новый год»')],
+    f:[],i:[L('New settings, Balanced graphics and server refresh','Новые настройки, профиль «Баланс» и обновление статуса сервера')]},
+  {v:'1.3.1',date:'2026-12-19',
+    n:[L('Compact touch controls and an update dialog','Компактное управление и окно обновлений')],
+    f:[L('Fullscreen and GPU recovery','Полноэкранный режим и восстановление графики')],
+    i:[L('Adaptive movement smoothing','Адаптивное сглаживание движения онлайн')]},
   {
-    v: '1.1.3', date: '2026-10-12', tag: L('latest', 'новое'),
+    v: '1.1.3', date: '2026-10-12',
     n: [
       L('3 new animated avatar rings for the Messenger with things flying around: Storm (lightning), Hearts and Cosmic Orbit (a planet and stars); the shop shows your avatar with the ring', '3 новые анимированные рамки аватарки для Мессенджера, вокруг которых что-то летает: Грозовая (молнии), Сердца и Космическая орбита (планета и звёзды); в магазине видно твою аватарку с рамкой'),
       L('Name frames - a new shop category: Royal (gold with crowns), Flame and Frost frames around your name in the chat and the Messenger', 'Рамки ника — новая категория в магазине: Королевская (золото с коронами), Огненная и Ледяная рамки вокруг ника в чате и в Мессенджере'),

@@ -28,6 +28,11 @@ export class Player {
   inLava = false;
   headInWater = false;
   sprinting = false;
+  private grace=0;
+  private jumpUntil=0;
+  queueJump(){this.jumpUntil=performance.now()+115}
+  cancelJump(){this.jumpUntil=0;this.grace=0}
+
 
   constructor(private world: World) {}
 
@@ -79,12 +84,19 @@ export class Player {
   }
 
   teleport(x: number, y: number, z: number) {
+    this.cancelJump();this.onGround=false;
     this.x = x; this.y = y; this.z = z;
     this.vx = this.vy = this.vz = 0;
   }
 
   update(dt: number, inp: Input) {
-    dt = Math.min(dt, 0.05);
+    if(!(dt>0))return;
+    dt=Math.min(.1,dt);
+    const count=Math.ceil(dt*90);
+    for(let i=0;i<count;i++)this.step(dt/count,inp);
+  }
+
+  private step(dt:number,inp:Input){
     const w = this.world;
     const feet = w.getBlock(Math.floor(this.x), Math.floor(this.y + 0.1), Math.floor(this.z));
     const head = w.getBlock(Math.floor(this.x), Math.floor(this.y + EYE), Math.floor(this.z));
@@ -104,10 +116,14 @@ export class Player {
     const len = Math.hypot(wx, wz);
     if (len > 1) { wx /= len; wz /= len; }
     const tvx = wx * speed, tvz = wz * speed;
-    const accel = this.flying ? 12 : this.onGround ? 14 : 4;
+    const braking=len<.001 || this.vx*wx+this.vz*wz<0;
+    const accel=this.flying ? 12 : this.inWater ? 6 : this.onGround ? (braking?26:18) : (len<.001?1.65:4.5);
     const k = 1 - Math.exp(-accel * dt);
     this.vx += (tvx - this.vx) * k;
     this.vz += (tvz - this.vz) * k;
+    if(this.onGround&&len<.001&&Math.hypot(this.vx,this.vz)<.018)this.vx=this.vz=0;
+    if(this.flying||this.inWater)this.cancelJump();
+    else this.grace=this.onGround ? .075 : Math.max(0,this.grace-dt);
     if (this.dashT > 0) { this.dashT -= dt; this.vx = this.dashVX; this.vz = this.dashVZ; }
 
     if (this.flying) {
@@ -121,8 +137,8 @@ export class Player {
     } else {
       this.vy -= 27 * dt;
       if (this.vy < -50) this.vy = -50;
-      if (inp.jump && this.onGround) {
-        this.vy = 8.6;
+      if ((inp.jump || this.jumpUntil>performance.now()) && this.grace>0) {
+        this.cancelJump();this.vy = 8.18;
         this.onGround = false;
       }
     }
@@ -173,7 +189,7 @@ export class Player {
       // walking into a one-block ledge: hop up (touch controls)
       const l2 = Math.hypot(wx, wz) || 1;
       const px = this.x + (wx / l2) * 0.45, pz = this.z + (wz / l2) * 0.45;
-      if (!this.collides(px, this.y + 1.1, pz)) { this.vy = 8.6; this.onGround = false; }
+      if (!this.collides(px, this.y + 1.1, pz) && !this.collides(this.x,this.y+1.1,this.z)) { this.cancelJump(); this.vy = 8.18; this.onGround = false; }
     }
     if (grounded && this.flying) this.flying = false;
     if (this.y < -30) { const top = w.columnTop(Math.floor(this.x), Math.floor(this.z)); this.teleport(this.x, top > 0 ? top + 1.3 : 100, this.z); } // 1.1.1: back on the ground, not 130 blocks up (that fall killed)

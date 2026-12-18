@@ -11,7 +11,7 @@ export function winterMusic(on:boolean){
   winter=on;
   if(el){el.pause();el.src=file(track);el.load();if(started)play()}
 }
-const file = (n: string) => winter && n==='theme' ? `${import.meta.env.BASE_URL}music/winter.mp3` : `${import.meta.env.BASE_URL}music/${hw && n !== 'granny' ? (n === 'sea' ? 'halloween2' : 'halloween') : n}.mp3`;
+const file = (n: string) => winter && n==='theme' ? `${import.meta.env.BASE_URL}music/frost26.mp3` : `${import.meta.env.BASE_URL}music/${hw && n !== 'granny' ? (n === 'sea' ? 'halloween2' : 'halloween') : n}.mp3`;
 
 function audio(): HTMLAudioElement {
   if (!el) {
