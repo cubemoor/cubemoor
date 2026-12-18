@@ -249,12 +249,16 @@ export function initTouch(api: TouchApi) {
     const bSwap = mk('sm sh', 'shswap', 'Next gun', 'swap');
     for (const [b, k] of [[bFire, 'fire'], [bFire2, 'fire'], [bAim, 'aim'], [bReload, 'reload'], [bNade, 'nade'], [bSwap, 'swap']] as const) press(b, () => api.shBtn(k, true), () => api.shBtn(k, false));
     for (const b of [bJump, bMine, bUse, bSneak, bFire, bFire2, bAim]) dragLook(b);
-    let sneakOn = false;
+    let sneakOn = false,soloDown=false;
+    function releaseDown(){
+      if(soloDown||api.flying())api.key('ShiftLeft',false);
+      soloDown=false;
+    }
     const toggleSneak = () => {
-      if (api.flying()) { sneakOn = false; api.key('ShiftLeft', true); }
+      if (api.flying()) { soloDown=!api.online();sneakOn = false; api.key('ShiftLeft', true); }
       else { sneakOn = !sneakOn; api.key('ShiftLeft', sneakOn); }
     };
-    press(bSneak, toggleSneak, () => { if (api.flying()) api.key('ShiftLeft', false); });
+    press(bSneak, toggleSneak, releaseDown);
 
     // ---- Minecraft-style D-pad: arrows, sneak in the middle, diagonals while walking forward, double tap forward = sprint
     const dpad = document.createElement('div');
@@ -278,7 +282,7 @@ export function initTouch(api: TouchApi) {
       for (const [n, el] of Object.entries(cells)) el.classList.toggle('down', n === k);
       if (k === 'u' && was === '') { const t2 = performance.now(); sprint = t2 - lastUp < 320; lastUp = t2; }
       if (k === '' || k === 'd' || k === 'l' || k === 'r' || k === 'c') sprint = false;
-      if (was==='c' && api.flying())api.key('ShiftLeft',false);
+      if(was==='c')releaseDown();
       if (k === 'c' && was === '') toggleSneak();
       dpad.classList.toggle('fwd', k === 'u' || k === 'ul' || k === 'ur');
       const [f, st] = dpMove[k] ?? [0, 0];
@@ -373,6 +377,8 @@ export function initTouch(api: TouchApi) {
       const fly = api.flying(), dp = api.dpad();
       bFs.classList.toggle('hidden', !canFs);
       bFly.classList.toggle('hidden', !api.creative());
+      if(!api.online()&&fly&&sneakOn){sneakOn=false;api.key('ShiftLeft',false);}
+      if(soloDown&&!fly)releaseDown();
       bFly.classList.toggle('on', fly);
       bChat.classList.toggle('hidden', !api.online());
       bShop.classList.toggle('hidden', !api.bw());

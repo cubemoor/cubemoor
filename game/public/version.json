@@ -1,8 +1,26 @@
 {
   "version": "1.3.2",
   "notes": [
-    "Новые настройки для ПК и телефона, профиль «Баланс».",
-    "Панорама в разделе «Онлайн» и ручная проверка сервера.",
-    "Поддержка и зимний трек Frost Mix 2026."
+    "Центр обновлений проверяет версию и номер сборки.",
+    "В регистрации добавлены повтор пароля и подсказки.",
+    "В меню появились пиксельные значки. Снижена частота фоновой отрисовки.",
+    "Отдельные миры для выживания и творчества.",
+    "Одиночная пауза останавливает часы. Предупреждения о голоде и нехватке воздуха.",
+    "Точный полёт для строительства включается в паузе.",
+    "Поддержка доступна только в разделе «Онлайн», под кнопкой «Играть».",
+    "Исправлены отступы меню на телефонах и порядок перехода по кнопкам.",
+    "Профиль «Баланс» и зимняя музыка Frost Mix 2026."
+  ],
+  "build": 2026121901,
+  "notesEn": [
+    "The update center checks both version and build.",
+    "Registration now includes password confirmation and hints.",
+    "New pixel icons and reduced background rendering.",
+    "Separate survival and creative worlds.",
+    "Solo pause freezes time. Low food and air alerts.",
+    "Enable precision flight in the pause menu.",
+    "Support is available only in Online.",
+    "Improved mobile spacing and keyboard navigation.",
+    "Balanced graphics and Frost Mix 2026."
   ]
 }

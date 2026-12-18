@@ -57,6 +57,7 @@ function mount3d(box: HTMLElement, flat: HTMLCanvasElement): CharView | null {
 let lastT = 0;
 function loop(t: number) {
   requestAnimationFrame(loop);
+  if(document.hidden||document.body.classList.contains('cm-overlay')||(!drag&&t-lastT<31))return;
   const dt = Math.min(0.05, (t - lastT) / 1000 || 0.016); lastT = t;
   if (heroV && card.offsetParent !== null) {
     if (!drag) spinT += dt * 0.7;

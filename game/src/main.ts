@@ -1,3 +1,6 @@
+import {menuLimit,mismatch} from './formChecks';
+import {VERSION} from './release';
+import {readSlot,slotKey,soloFlight,soloClock,lowSupply,type Slot} from './solo';
 import { cameraItem } from './grip';
 import './compat';
 import { buildPlaza, essFx, essText, type Pos as EssPos } from './ess';
@@ -365,7 +368,21 @@ const invUI = new InventoryUI($('inventory'), inv, {
   noCraft: () => (noCraftMode() ? [B.TABLE] : []),
 });
 
-const SAVE_KEY = 'betacraft.save.v2';
+let activeSlot:Slot='survival';
+let preciseFlight=false, saveFailed=false, warnedFood=false, warnedAir=false;
+const soloText=(ru:string,en:string)=>getLang()==='ru'?ru:en;
+function slotName(slot:Slot){return t(slot==='creative'?'worlds.creative':'worlds.survival');}
+function syncSoloPause(){
+  const box=$('solo-detail');box.classList.toggle('hidden',!!online||!player);
+  if(online||!player)return;
+  const pos=[player.x,player.y,player.z].map(Math.floor).join(' / ');
+  const vitals=gameMode==='survival'?` · ♥ ${hp}/${MAX_HP} · ${soloText('Еда','Food')} ${food}/20`:'';
+  $('solo-stats').textContent=`${slotName(gameMode)} · ${dn.clock()}${vitals} | XYZ: ${pos}`;
+  $('solo-speed').classList.toggle('hidden',gameMode!=='creative');
+  $('solo-speed').setAttribute('aria-pressed',String(preciseFlight));
+  $('solo-speed').textContent=soloText('Точный полёт','Precision flight')+': '+t(preciseFlight?'options.on':'options.off');
+}
+
 
 function hashSeed(s: string): number {
   if (/^-?\d{1,9}$/.test(s)) return parseInt(s, 10);
@@ -381,9 +398,18 @@ function saveGame() {
     v: 2, seed: seedStr,
     edits: world.serializeEdits(), tiles: world.serializeTiles(),
     p: { x: player.x, y: player.y, z: player.z, yaw: player.yaw, pitch: player.pitch, fly: player.flying },
-    inv: inv.toJSON(), animals: mobs.serialize(), sel, mode: gameMode, time: dn.t, hp, spawn: spawnPoint, bed: bedPos, food, sat,
+    inv: inv.toJSON(), animals: mobs.serialize(), sel, mode: gameMode, time: dn.t, hp, air, exh, spawn: spawnPoint, bed: bedPos, food, sat,
   };
-  try { localStorage.setItem(SAVE_KEY, JSON.stringify(data)); } catch { /* quota */ }
+  try {
+    localStorage.setItem(slotKey(activeSlot),JSON.stringify(data));
+    saveFailed=false;
+    $('solo-save').textContent=soloText('Мир сохранён','World saved');
+  } catch {
+    const message=soloText('Не удалось сохранить мир. Проверьте свободное место.','Save failed. Check available storage.');
+    if(!saveFailed)toast(message);
+    saveFailed=true;$('solo-save').textContent=message;
+  }
+  $('solo-save').classList.toggle('failed',saveFailed);
   lastSaveAt = performance.now();
 }
 
@@ -456,12 +482,19 @@ let loadTarget = 0;
 let newMode: 'survival' | 'creative' = 'survival';
 function startGame(seed: string, loadSave: boolean, net?: { sess: OnlineSession; edits: Edits }) {
   if (blocked()) return; // maintenance / ban: the screen must not be skipped (1.1.1)
+  let saved:any=null;
+  if(!net){
+    let previous;
+    try{previous=readSlot(localStorage,newMode);}catch{showSlotError();return;}
+    if(loadSave){if(!previous){syncMode();return;}saved=previous;}
+    else if(previous&&!window.confirm(soloText(`Заменить мир «${slotName(newMode)}» (${previous.seed})? Второй режим не изменится.`,`Replace ${slotName(newMode)} (${previous.seed})? The other slot is unaffected.`)))return;
+    activeSlot=newMode;saveFailed=warnedAir=warnedFood=false;
+    try{preciseFlight=localStorage.getItem('cubemoor.precise')==='1';}catch{preciseFlight=false;}
+    mineQueued=useQueued=false;mining.active=false;mining.p=0;seat=eating=drinking=null;
+    lastSpaceTap=lastWTap=-Infinity;lastSaveAt=performance.now();
+  }
   world?.dispose();
   online = net?.sess ?? null;
-  let saved: any = null;
-  if (loadSave && !net) {
-    try { saved = JSON.parse(localStorage.getItem(SAVE_KEY) ?? 'null'); } catch { saved = null; }
-  }
   seedStr = net ? net.sess.info.seed : saved ? saved.seed : seed.trim() || String((Math.random() * 1e9) | 0);
   gameMode = net ? net.sess.info.game_mode : saved ? saved.mode ?? 'survival' : newMode;
   world = makeWorld(hashSeed(seedStr));
@@ -506,12 +539,14 @@ function startGame(seed: string, loadSave: boolean, net?: { sess: OnlineSession;
     mobs.load(saved.animals);
     Object.assign(player, { x: saved.p.x, y: saved.p.y, z: saved.p.z, yaw: saved.p.yaw, pitch: saved.p.pitch, flying: !!saved.p.fly });
     inv.load(saved.inv);
-    sel = saved.sel ?? 0;
+    sel = Number.isInteger(saved.sel)?Math.min(8,Math.max(0,saved.sel)):0;
     if (typeof saved.time === 'number') dn.t = saved.time;
-    if (typeof saved.hp === 'number') hp = Math.max(1, saved.hp);
+    if (typeof saved.hp === 'number') hp = Math.min(MAX_HP,Math.max(1, saved.hp));
     spawnPoint = saved.spawn ?? world.findSpawn();
     bedPos = saved.bed ?? null;
     // fields added in later versions fall back to defaults so old saves keep working
+    if(Number.isFinite(saved.air))air=Math.max(0,Math.min(15,saved.air));
+    if(Number.isFinite(saved.exh))exh=Math.max(0,Math.min(4,saved.exh));
     if (typeof saved.food === 'number') food = Math.max(0, Math.min(20, saved.food));
     if (typeof saved.sat === 'number') sat = Math.max(0, Math.min(20, saved.sat));
   } else {
@@ -2013,6 +2048,7 @@ function openPause() {
   lockHint(false);
   keys.clear(); player?.cancelJump(); mouse.left = mouse.right = false; sprintLatch = false;
   lastSpaceTap = lastWTap = -Infinity; touchAxis.f = touchAxis.s = 0; micUp(); showPlist(false);
+  if(!online){mineQueued=useQueued=false;mining.active=false;mining.p=0;$('solo-save').textContent=soloText('Сохранение…','Saving…');}
   syncTime(); // 1.0.6: the menu used to flash an untranslated "Time" button before the save finished
   show('pause');
   // the menu shows at once; saving (big worlds take a while) runs a moment later so the game never hangs on the button
@@ -2026,13 +2062,13 @@ function resumeGame() {
   lockPointer();
 }
 
-function toTitle() {
+function toTitle(alreadySaved=false) {
   if (hgWall) hgWall.visible = false;
   pnHud.show(false); pnFx.clear(); remotes.clearPn(); if (player) player.speedMul = cheat.speed || 1;
   grS = null; grFx.show(false); grUi.hideAll();
   hwBats?.dispose(); hwBats = null; dn.hw = isHalloween();
   setMusicTrack('theme');
-  saveGame();
+  if(!alreadySaved)saveGame();
   if (online) detachOnline();
   if (document.pointerLockElement) document.exitPointerLock();
   if (invUI.isOpen) invUI.close();
@@ -2206,6 +2242,13 @@ const keys = new Set<string>();
 const mouse = { left: false, right: false };
 let breakCd = 0;
 let attackCd = 0;
+function switchFlight(){
+  if(!player||!canFly())return;
+  if(online||gameMode!=='creative'){player.flying=!player.flying;return;}
+  if(sleepT>0||seat)return;
+  const on=soloFlight(player);fallPeak=player.y;
+  toast(on?(preciseFlight?soloText('Точный полёт','Precision flight'):soloText('Полёт включён','Flying')):soloText('Полёт выключен','Flight off'));
+}
 let lastSpaceTap = -Infinity;
 let lastWTap = -Infinity;
 let sprintLatch = false;
@@ -2224,13 +2267,14 @@ window.addEventListener('keydown', (e) => {
     if (code.startsWith('Arrow') || e.code.startsWith('Arrow')) e.preventDefault();
     keys.add(code);
     if (code === 'Space') {
-      if (now - lastSpaceTap < 300 && canFly()) player.flying = !player.flying;
+      const doubled=now-lastSpaceTap<(!online&&gameMode==='creative'&&isTouch()?360:300)&&canFly();
+      if(doubled)switchFlight();
       if(!player.flying&&sleepT<=0&&!seat)player.queueJump();
-      lastSpaceTap = now;
+      lastSpaceTap = doubled&&!online&&gameMode==='creative'?-Infinity:now;
     } else if (code === 'KeyW') {
       if (now - lastWTap < 300) sprintLatch = true;
       lastWTap = now;
-    } else if (code === 'KeyF') { if (canFly()) player.flying = !player.flying; }
+    } else if (code === 'KeyF') { switchFlight();if(!online)lastSpaceTap=-Infinity; }
     else if (code === 'F3') { $('debug').classList.toggle('hidden'); }
     else if ((code === 'Backquote' || code === 'F8') && isDevUser()) { e.preventDefault(); openCheat(); }
     else if (code === 'F5') { e.preventDefault(); cycleView(); }
@@ -2299,7 +2343,7 @@ document.addEventListener('pointerlockchange', () => {
 });
 document.addEventListener('pointerlockerror', () => { if (mode === 'play') enableFallbackLook(); });
 window.addEventListener('pagehide', saveGame);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { saveGame();  } });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { if(!online&&mode==='play'){openPause();clearTimeout(pauseSaveT);if(document.pointerLockElement===canvas)document.exitPointerLock();}saveGame(); } });
 window.addEventListener('beforeunload', saveGame);
 
 let chestOpen = false;
@@ -3636,6 +3680,7 @@ function simulate(dt: number) {
     if (fwd <= 0) sprintLatch = false;
     const asleep = sleepT > 0;
     const canSprint = !survival || food > 6;
+    if(!online)p.speedMul=(cheat.speed||1)*(!survival&&p.flying&&preciseFlight ? .35:1);
     if (seat && (fwd || str || keys.has('Space') || sneaking() || world.getBlock(seat.x, seat.y, seat.z) !== seat.id || Math.hypot(p.x - seat.x - 0.5, p.z - seat.z - 0.5) > 0.3)) {
       if (Math.hypot(p.x - seat.x - 0.5, p.z - seat.z - 0.5) <= 0.3 && !world.isSolid(seat.x, seat.y + 1, seat.z)) p.y = seat.y + 1.01;
       seat = null;
@@ -3705,6 +3750,13 @@ function simulate(dt: number) {
     wasGround = p.onGround;
     exh += dt * 0.012;
     while (exh >= 4) { exh -= 4; if (sat > 0) sat = Math.max(0, sat - 1); else food = Math.max(0, food - 1); }
+    if(!online&&active){
+      if(food>6)warnedFood=false;
+      if(air>8)warnedAir=false;
+      const warning=lowSupply(food,air,p.headInWater);
+      if(warning==='air'&&!warnedAir){warnedAir=true;toast(soloText('Мало воздуха! Всплывайте','Low air! Swim up'));}
+      if(warning==='food'&&!warnedFood){warnedFood=true;toast(soloText('Мало еды: спринт недоступен','Low food: sprint unavailable'));}
+    }
     if (hp < MAX_HP && hp > 0 && food >= 18) {
       healT += dt;
       if (healT >= 4) { healT = 0; hp++; exh += 1.5; }
@@ -3794,7 +3846,9 @@ let lastDrawn = 0;
 let perfLow = 0, perfHigh = 0;
 function frame(now: number) {
   // optional frame limit: phones stay cooler and keep a steady frame rate
-  if (settings.fpsCap > 0 && now - lastDrawn < 1000 / settings.fpsCap - 2) { requestAnimationFrame(frame); return; }
+  const titleFrame=mode==='title';
+  const limit=menuLimit(settings.fpsCap,titleFrame,titleFrame&&($('title').classList.contains('hidden')||document.body.classList.contains('cm-overlay')));
+  if (limit > 0 && now - lastDrawn < 1000 / limit - 2) { requestAnimationFrame(frame); return; }
   lastDrawn = now;
   const t0 = performance.now();
   frameBody(now);
@@ -4000,7 +4054,7 @@ function frameBody(now: number) {
   }
 
   // day / night
-  dn.update(dt, camera.position);
+  dn.update(soloClock(dt,!online&&mode==='pause'), camera.position);
   hwBats?.update(dt, camera.position.x, camera.position.y, camera.position.z, 1 - dn.daylight);
   {
     const underAny = !!player?.headInWater && mode !== 'title';
@@ -4034,7 +4088,7 @@ function frameBody(now: number) {
   if (player && mode !== 'title' && !debugEl.classList.contains('hidden')) {
     const yawDeg = ((((-player.yaw * 180) / Math.PI) % 360) + 360) % 360;
     debugEl.textContent =
-      `Cubemoor 1.1.0 (${fpsVal} fps)\n` +
+      `CubeMoor ${VERSION} (${fpsVal} fps)\n` +
       `XYZ: ${player.x.toFixed(2)} / ${player.y.toFixed(2)} / ${player.z.toFixed(2)}\n` +
       `Chunk: ${Math.floor(player.x / CS)}, ${Math.floor(player.z / CS)}   Facing: ${yawDeg.toFixed(0)}°\n` +
       `Chunks: ${world.chunks.size} loaded, ${world.meshedCount} meshed\n` +
@@ -4343,14 +4397,18 @@ $('o-clouds').onclick = () => { settings.clouds = !settings.clouds; saveSettings
 $('o-fps').onclick = () => { settings.fps = !settings.fps; saveSettings(); syncOptions(); };
 $('o-ping').onclick = () => { settings.ping = !settings.ping; saveSettings(); syncOptions(); updatePing(); };
 
-function openWorldsScreen() {
-  const has = !!localStorage.getItem(SAVE_KEY);
-  $<HTMLButtonElement>('btn-continue').disabled = !has;
-  let info = t('worlds.noSave');
-  if (has) { try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)!); info = t('worlds.saved', { seed: s.seed }); } catch { /* */ } }
-  $('save-info').textContent = info;
-  show('worlds');
-};
+function showSlotError(){
+  $('save-info').textContent=soloText('Мир не читается. Проверьте хранилище браузера.','Cannot read world. Check browser storage.');
+  $<HTMLButtonElement>('btn-continue').disabled=true;
+  $<HTMLButtonElement>('btn-new').disabled=true;
+}
+function openWorldsScreen(){
+  try{if(!readSlot(localStorage,newMode)){
+    const other=newMode==='creative'?'survival':'creative';
+    if(readSlot(localStorage,other))newMode=other;
+  }}catch{/* selected slot stays available for inspection */}
+  syncMode();show('worlds');
+}
 // 1.1.0: survival servers are open again
 $('btn-sv-play').onclick = () => openMulti();
 // a link ("Play on the server"): ?join=address:port
@@ -4412,12 +4470,16 @@ async function openOnlineBeta() {
   show('online');
   await refreshServer();
 }
+function setOnlineBusy(busy:boolean){
+  $<HTMLButtonElement>('ob-play').disabled=busy;
+  document.querySelector<HTMLButtonElement>('#online .ice-help')!.disabled=busy;
+}
 async function playOnlineBeta() {
   if (obJoining) return;
   const nick = accountNick();
   if (nick.length < 2) { openAuth(OB().need); return; }
   obRequest++; const hooks: JoinHooks = {}; obHooks = hooks;
-  obJoining = true; $<HTMLButtonElement>('ob-play').disabled = true; obStatus(t('net.connecting'));
+  obJoining = true; setOnlineBusy(true); obStatus(t('net.connecting'));
   const gone = () => obHooks !== hooks || mode !== 'title' || $('online').classList.contains('hidden');
   try {
     const sess = await OnlineSession.join(OFFICIAL.addr, OFFICIAL.port, nick, hooks);
@@ -4433,13 +4495,13 @@ async function playOnlineBeta() {
     obSession?.dispose();
     const code = e instanceof JoinFail ? e.code : 'network';
     obStatus(t('net.err.' + code), 'err');
-  } finally { if (obHooks === hooks) { obHooks = null; obSession = null; obJoining = false; $<HTMLButtonElement>('ob-play').disabled = false; } }
+  } finally { if (obHooks === hooks) { obHooks = null; obSession = null; obJoining = false; setOnlineBusy(false); } }
 }
 $('mc-online').onclick = () => void openOnlineBeta();
 $('ob-play').onclick = () => void playOnlineBeta();
 $('btn-online-back').onclick = () => {
   obRequest++; obHooks?.cancel?.(); obHooks = null; obSession?.dispose(); obSession = null;
-  obJoining = false; $<HTMLButtonElement>('ob-play').disabled = false;
+  obJoining = false; setOnlineBusy(false);
   show('title');
 };
 obTexts();
@@ -4505,7 +4567,7 @@ function menuInput(e:KeyboardEvent){
   }
   if(e.target instanceof HTMLElement && e.target.matches('input,textarea,select,[contenteditable=true]'))return false;
   if(['title','pause'].includes(page) && /^Arrow/.test(e.code)){
-    const choices=Array.from($(page).querySelectorAll<HTMLButtonElement>('.mc-menu button:not(:disabled),.menu button:not(:disabled)')).filter(b=>b.offsetWidth>0);
+    const choices=Array.from($(page).querySelectorAll<HTMLButtonElement>('.mc-menu button:not(:disabled),.menu button:not(:disabled),.moor-edition button:not(:disabled)')).filter(b=>b.offsetWidth>0);
     if(!choices.length)return false;
     const n=choices.indexOf(document.activeElement as HTMLButtonElement),d=/Up|Left/.test(e.code)?-1:1;
     choices[n<0?0:(n+d+choices.length)%choices.length].focus();e.preventDefault();return true;
@@ -4519,9 +4581,24 @@ $('btn-options-back').onclick = () => {
   if (optionsFrom === 'title') show('title');
   else { syncTime(); show('pause'); }
 };
-const modeBtn = $('btn-mode');
-const syncMode = () => { modeBtn.textContent = t('worlds.mode', { mode: t(newMode === 'survival' ? 'worlds.survival' : 'worlds.creative') }); };
-modeBtn.onclick = () => { newMode = newMode === 'survival' ? 'creative' : 'survival'; syncMode(); };
+function syncMode(){
+  $('btn-mode').setAttribute('aria-pressed',String(newMode==='survival'));
+  $('solo-creative').setAttribute('aria-pressed',String(newMode==='creative'));
+  try{
+    const data=readSlot(localStorage,newMode);
+    $<HTMLButtonElement>('btn-continue').disabled=!data;
+    $<HTMLButtonElement>('btn-new').disabled=false;
+    $('save-info').textContent=data?`${t('worlds.saved',{seed:data.seed})} · XYZ: ${[data.p.x,data.p.y,data.p.z].map(Math.floor).join(' / ')}`:t('worlds.noSave');
+  }catch{showSlotError();}
+}
+$('btn-mode').onclick=()=>{newMode='survival';syncMode();};
+$('solo-creative').onclick=()=>{newMode='creative';syncMode();};
+$('solo-speed').onclick=()=>{
+  if(online||gameMode!=='creative'||mode!=='pause')return;
+  preciseFlight=!preciseFlight;
+  try{localStorage.setItem('cubemoor.precise',preciseFlight?'1':'0');}catch{/* session only */}
+  syncSoloPause();
+};
 syncMode();
 $('btn-new').onclick = () => startGame($<HTMLInputElement>('seed').value, false);
 $('btn-continue').onclick = () => startGame('', true);
@@ -4529,7 +4606,7 @@ $('btn-fs').onclick = () => { if (isFullscreen()) void exitFullscreen(); else vo
 $('trade').addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('#trade-x')) closeInventory(); });
 $('btn-resume').onclick = () => resumeGame();
 const timeBtn = $('btn-time');
-const syncTime = () => { $('btn-cheat').classList.toggle('hidden', !isDevUser()); $('btn-quit').textContent = online ? t('net.disconnect') : t('pause.quit'); timeBtn.classList.toggle('hidden', gameMode !== 'creative' || !!online); timeBtn.textContent = t('pause.time', { phase: dn.phaseName(), clock: dn.clock() }); };
+const syncTime = () => { syncSoloPause(); $('btn-cheat').classList.toggle('hidden', !isDevUser()); $('btn-quit').textContent = online ? t('net.disconnect') : t('pause.quit'); timeBtn.classList.toggle('hidden', gameMode !== 'creative' || !!online); timeBtn.textContent = t('pause.time', { phase: dn.phaseName(), clock: dn.clock() }); };
 timeBtn.onclick = () => {
   if (gameMode !== 'creative') return;
   const k = dn.ticks;
@@ -4544,14 +4621,17 @@ document.querySelectorAll<HTMLElement>('#o-lang [data-lang]').forEach((b) => {
 onLanguageChange(() => {
 
   syncOptions(); syncMode(); syncTime(); pickSplash();
-  const has = !!localStorage.getItem(SAVE_KEY);
-  let info = t('worlds.noSave');
-  if (has) { try { info = t('worlds.saved', { seed: JSON.parse(localStorage.getItem(SAVE_KEY)!).seed }); } catch { /* */ } }
-  $('save-info').textContent = info;
+
 });
 applyStatic();
 $('btn-pause-options').onclick = () => openOptions('pause');
-$('btn-quit').onclick = toTitle;
+$('btn-quit').onclick = ()=>{
+  if(!online){
+    clearTimeout(pauseSaveT);saveGame();
+    if(saveFailed&&!window.confirm(soloText('Мир не сохранён. Выйти и потерять последние изменения?','World not saved. Leave and lose recent changes?')))return;
+  }
+  toTitle(!online);
+};
 $('btn-respawn').onclick = respawn;
 $('btn-death-title').onclick = () => { hp = MAX_HP; toTitle(); };
 
@@ -4825,7 +4905,17 @@ let gCred = ''; // Google ID token waiting for a nickname (new Google account)
 let authBusy = false;
 function authStatus(text: string, cls = '') { const el = $('au-status'); el.textContent = text || '\u00a0'; el.className = 'dim ' + cls; }
 const authErr = (e: unknown) => t('auth.err.' + (e instanceof AuthError ? e.code : 'error'));
+function clearAuthSecrets(){
+  for(const id of ['au-pass','au-repeat']){const field=$<HTMLInputElement>(id);field.value='';field.type='password';}
+  $('au-eye').textContent=t('auth.show');
+}
 function setAuthTab(tab: 'reg' | 'in') {
+  const showRepeat=tab==='reg';
+  for(const id of ['au-repeat','au-repeat-label'])$(id).classList.toggle('hidden',!showRepeat);
+  $('au-repeat-label').textContent=getLang()==='ru'?'Повторите пароль':'Confirm password';
+  $<HTMLInputElement>('au-repeat').disabled=!showRepeat;
+  $<HTMLInputElement>('au-email').disabled=!showRepeat;
+  clearAuthSecrets();
   authTab = tab; gCred = ''; gSb = '';
   $('au-tab-reg').classList.toggle('on', tab === 'reg'); $('au-tab-in').classList.toggle('on', tab === 'in');
   $('au-reg').classList.toggle('hidden', tab !== 'reg'); $('au-in').classList.toggle('hidden', tab !== 'in');
@@ -4837,9 +4927,10 @@ function setAuthTab(tab: 'reg' | 'in') {
 }
 let authThen: (() => void) | null = null;
 function openAuth(msg = '') {
+  if(document.querySelector('#cm-release[open]'))return;
   // 1.6.0: the Appwrite build has its own pop-up: only a nickname and a password
   if (awEnabled()) {
-    openAuthPopup({ msg, goOnline: !!authThen, onDone: (a) => { authDone(a); const f = authThen; authThen = null; f?.(); } });
+    openAuthPopup({msg,goOnline:!!authThen,onCancel:()=>{authThen=null;},onDone:authDone});
     return;
   }
   setAuthTab(getAccount() || localStorage.getItem('cubemoor.hadAcc') ? 'in' : 'reg');
@@ -4853,7 +4944,7 @@ function authDone(a: { nick: string }) {
   syncNickLines(); syncAccount();
   show('title');
   toast(t('auth.welcome', { n: a.nick }));
-  sfx('trade');
+  sfx('trade');clearAuthSecrets();const next=authThen;authThen=null;next?.();
 }
 async function authSubmit() {
   if (authBusy) return;
@@ -4866,6 +4957,8 @@ async function authSubmit() {
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v('au-email'))) throw new AuthError('email');
       if (!/^[A-Za-zА-Яа-яЁё0-9_]{3,16}$/.test(v('au-nick'))) throw new AuthError('nick');
       if (pass.length < 6) throw new AuthError('pass');
+      const repeated=$<HTMLInputElement>('au-repeat');
+      if(mismatch(true,pass,repeated.value)){authStatus(getLang()==='ru'?'Пароли не совпадают':'Passwords do not match','err');repeated.focus();return;}
       authDone(await accRegister(v('au-email'), v('au-nick'), pass));
     } else authDone(await accLogin(v('au-login'), pass));
   } catch (e) {
@@ -4880,12 +4973,12 @@ let gReady = false;
 let authCfg: AuthCfg | null = null;
 let sbGoogle = false;
 // 1.1.3: Google sign-in setup removed together with the registration UI
-$('au-tab-reg').onclick = () => setAuthTab('reg');
-$('au-tab-in').onclick = () => setAuthTab('in');
+$('au-tab-reg').onclick=()=>{if(!authBusy&&authTab!=='reg')setAuthTab('reg');};
+$('au-tab-in').onclick=()=>{if(!authBusy&&authTab!=='in')setAuthTab('in');};
 $('au-form').addEventListener('submit', (e) => { e.preventDefault(); void authSubmit(); });
-$('au-eye').onclick = () => { const p = $<HTMLInputElement>('au-pass'); const sh = p.type === 'password'; p.type = sh ? 'text' : 'password'; $('au-eye').textContent = t(sh ? 'auth.hide' : 'auth.show'); };
+$('au-eye').onclick = () => { const p = $<HTMLInputElement>('au-pass'); const sh = p.type === 'password'; p.type = sh ? 'text' : 'password'; $<HTMLInputElement>('au-repeat').type=p.type; $('au-eye').textContent = t(sh ? 'auth.hide' : 'auth.show'); };
 $('au-gbtn').onclick = () => { if (sbGoogle && authCfg) { authStatus(t('auth.wait')); sbGoogleGo(authCfg); } else if (!gReady) authStatus(t('auth.err.google_off'), 'err'); };
-$('au-skip').onclick = () => show('title');
+$('au-skip').onclick=()=>{if(!authBusy){authThen=null;clearAuthSecrets();show('title');}};
 /** 1.7.0: the owner can switch New Year for everybody (chat command): visitors get it when the site opens, players live */
 function applySite(s: SiteSettings) {
   const forced = localStorage.getItem('cubemoor.winter.srv') === '1';
@@ -4904,7 +4997,7 @@ function offerAccount() {
   if (!awEnabled() || getAccount()) return;
   window.setTimeout(() => {
     const w = document.getElementById('aw-auth');
-    if (mode === 'title' && !getAccount() && !(w && !w.classList.contains('hidden'))) openAuth('');
+    if(mode==='title'&&!$('title').classList.contains('hidden')&&!getAccount()&&!document.querySelector('dialog[open],.pc2:not(.hidden),#dawn')&&!(w&&!w.classList.contains('hidden')))openAuth('');
   }, 900);
 }
 // ---- Settings -> Nickname
@@ -5655,7 +5748,8 @@ function mountFrost(){
    iceRefresh.setAttribute('aria-label',iceRefresh.title);
  }
  labels();onLanguageChange(labels);
- document.querySelectorAll<HTMLButtonElement>('.ice-help').forEach(btn=>btn.onclick=()=>{
+ document.querySelectorAll<HTMLButtonElement>('#online .ice-help').forEach(btn=>btn.onclick=()=>{
+   if(obJoining||$('online').classList.contains('hidden')||dialog.hasAttribute('open')||document.querySelector('#cm-release[open]'))return;
    status.textContent='';if(typeof dialog.showModal==='function')dialog.showModal();else dialog.setAttribute('open','');
  });
  $('ice-close').onclick=()=>{if(typeof dialog.close==='function')dialog.close();else dialog.removeAttribute('open');};

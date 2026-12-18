@@ -1,0 +1,12 @@
+import { readFileSync,writeFileSync } from 'node:fs';
+const read=name=>readFileSync(name,'utf8');
+const meta=JSON.parse(read('public/version.json'));
+const source=read('src/release.ts'),html=read('index.html');
+const previous=meta.build,next=previous+1;
+const label=`const BUILD=${previous};`,tag=`name="cm-build" content="${previous}"`;
+if(!Number.isSafeInteger(next)||!source.includes(label)||!html.includes(tag)||meta.version!==JSON.parse(read('package.json')).version)throw Error('Проверьте версию и номер сборки.');
+meta.build=next;
+writeFileSync('src/release.ts',source.replace(label,`const BUILD=${next};`));
+writeFileSync('index.html',html.replace(tag,`name="cm-build" content="${next}"`));
+writeFileSync('public/version.json',JSON.stringify(meta,null,2)+'\n');
+console.log('CubeMoor',meta.version,'#'+next);

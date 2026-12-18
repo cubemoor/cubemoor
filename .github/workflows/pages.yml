@@ -35,6 +35,10 @@ jobs:
       - name: Build (Appwrite mode; public values come from game/.env.pages)
         working-directory: game
         run: npm run build:pages
+      - name: Check menu header in Chrome (14 layouts)
+        continue-on-error: true
+        working-directory: game
+        run: node scripts/check-header.mjs
       - name: Single-page fallback
         run: cp game/dist/index.html game/dist/404.html
       - uses: actions/upload-pages-artifact@v3

@@ -2,6 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <meta name="cm-build" content="2026121901" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <script>
     // Some hosts serve the game in a sandboxed document where storage access throws.
@@ -149,7 +150,7 @@
       <div class="mc-wrap">
         <header class="moor-mast">
           <div class="moor-line"><img src="/cubemoor-mark.svg" width="86" height="100" alt=""><h1 aria-label="CubeMoor">CUBE<span>MOOR</span></h1></div>
-          <div class="moor-edition"><span><b>DAWN</b><i aria-hidden="true"></i>v1.3.2</span><button type="button" id="cm-check">↻ Обновить</button><button type="button" class="ice-help"><svg class="ice-icon ice-mail" aria-hidden="true" viewBox="0 0 16 16" shape-rendering="crispEdges"><path fill="currentColor" fill-rule="evenodd" d="M1 3H15V14H1Z M2 5V7H4V9H6V11H10V9H12V7H14V5H12V7H10V9H6V7H4V5Z"/></svg><span data-frost-ru="Поддержка" data-frost-en="Support">Поддержка</span></button></div>
+          <div class="moor-edition"><span><b>DAWN</b><i aria-hidden="true"></i>v1.3.2</span><button type="button" id="cm-check">↻ Обновления</button></div>
           <div id="splash" hidden></div>
         </header>
         <div id="menu-loading" role="status" data-i18n="ss.loading">Loading…</div><div class="mc-menu hidden">
@@ -186,12 +187,13 @@
             <label for="au-pass" data-i18n="auth.pass">Password</label>
             <div class="au-prow"><input id="au-pass" type="password" maxlength="100" autocomplete="new-password" /><button type="button" class="btn small" id="au-eye" data-i18n="auth.show">Show</button></div>
           </div>
+          <label for="au-repeat" id="au-repeat-label">Повторите пароль</label><input type="password" autocomplete="new-password" id="au-repeat" maxlength="100" />
           <div id="au-gnick" class="hidden">
             <div class="dim" data-i18n="auth.gnick">Almost done! Choose a nickname for your Google account</div>
             <input id="au-gnick-in" type="text" maxlength="16" autocomplete="off" spellcheck="false" />
           </div>
           <div id="au-hint" class="dim au-hint" data-i18n="auth.hint">Nickname: 3-16 letters, digits or _. Password: at least 6 characters.</div>
-          <div id="au-status" class="dim">&nbsp;</div>
+          <div id="au-status" role="status" class="dim">&nbsp;</div>
           <button type="submit" class="btn" id="au-go" data-i18n="auth.regGo">Create account</button>
         </form>
         <div class="au-or"><span data-i18n="auth.or">or</span></div>
@@ -329,7 +331,8 @@
         <div class="ob-stats"><div><i id="ob-n">…</i><span id="ob-nl"></span></div><div><svg class="ice-icon ice-tool" aria-hidden="true" viewBox="0 0 16 16" shape-rendering="crispEdges"><path fill="currentColor" fill-rule="evenodd" d="M2 1H10V3H13V6H15V13H13V9H11V7H9V5H7V3H2Z M7 6H10V9H8V11H6V13H4V15H1V12H3V10H5V8H7Z"/></svg><span id="ob-ml"></span></div><div><svg class="ice-icon ice-world" aria-hidden="true" viewBox="0 0 16 16" shape-rendering="crispEdges"><path fill="currentColor" fill-rule="evenodd" d="M5 1H11V3H14V5H15V11H13V13H11V15H5V13H3V11H1V5H3V3H5Z M4 4V6H3V9H6V11H8V14H10V10H12V8H8V6H6V4Z M10 3V6H13V5H12V3Z"/></svg><span id="ob-wl"></span></div></div>
         <div class="nick-line"><span id="ob-nick-l"></span><span>:</span> <b class="my-nick"></b></div>
         <div role="status" id="ob-status" class="dim">&nbsp;</div>
-        <button type="button" class="ice-help"><svg class="ice-icon ice-mail" aria-hidden="true" viewBox="0 0 16 16" shape-rendering="crispEdges"><path fill="currentColor" fill-rule="evenodd" d="M1 3H15V14H1Z M2 5V7H4V9H6V11H10V9H12V7H14V5H12V7H10V9H6V7H4V5Z"/></svg><span data-frost-ru="Поддержка" data-frost-en="Support">Поддержка</span></button><button class="btn ob-play" id="ob-play"><span id="ob-play-l">Играть</span></button>
+        <button class="btn ob-play" id="ob-play"><span id="ob-play-l">Играть</span></button>
+        <button type="button" class="ice-help" aria-haspopup="dialog" aria-controls="ice-contact"><svg class="ice-icon ice-mail" aria-hidden="true" viewBox="0 0 16 16" shape-rendering="crispEdges"><path fill="currentColor" fill-rule="evenodd" d="M1 3H15V14H1Z M2 5V7H4V9H6V11H10V9H12V7H14V5H12V7H10V9H6V7H4V5Z"/></svg><span data-frost-ru="Поддержка" data-frost-en="Support">Поддержка</span></button>
       </div>
       <div class="menu"><button class="btn" id="btn-online-back" data-i18n="options.done">Done</button></div>
     </div>
@@ -441,8 +444,12 @@
     <div id="worlds" class="screen dirt hidden">
       <h2 data-i18n="worlds.title">Select World</h2>
       <div class="panel wide w-panel">
+        <div class="solo-tabs">
+          <button id="btn-mode" type="button" aria-pressed="true" data-i18n="worlds.survival">Survival</button>
+          <button id="solo-creative" type="button" aria-pressed="false" data-i18n="worlds.creative">Creative</button>
+        </div>
         <div class="w-list">
-          <div id="save-info" class="w-entry"></div>
+          <div id="save-info" aria-live="polite" class="w-entry"></div>
         </div>
         <div class="w-new">
           <label><span data-i18n="worlds.seed">Seed for the world generator</span> <span class="dim" data-i18n="worlds.seedHint">(leave blank for a random seed)</span></label>
@@ -453,7 +460,7 @@
         <button class="btn" id="btn-continue" data-i18n="worlds.continue">Play Selected World</button>
         <div class="w-row">
           <button class="btn" id="btn-new" data-i18n="worlds.new">Create New World</button>
-          <button class="btn" id="btn-mode">Game Mode</button>
+
         </div>
         <button class="btn" id="btn-worlds-back" data-i18n="worlds.cancel">Cancel</button>
       </div>
@@ -509,7 +516,7 @@
           <div class="orow wide2"><span data-i18n="options.lang">Language</span><div class="langs" id="o-lang"><button class="btn small" data-lang="en">English</button><button class="btn small" data-lang="ru">Русский</button></div></div>
         </div>
       </div>
-      <div class="menu ice-footer"><button type="button" class="ice-help"><svg class="ice-icon ice-mail" aria-hidden="true" viewBox="0 0 16 16" shape-rendering="crispEdges"><path fill="currentColor" fill-rule="evenodd" d="M1 3H15V14H1Z M2 5V7H4V9H6V11H10V9H12V7H14V5H12V7H10V9H6V7H4V5Z"/></svg><span data-frost-ru="Поддержка" data-frost-en="Support">Поддержка</span></button><button class="btn" id="btn-options-back" data-i18n="options.done">Done</button></div>
+      <div class="menu"><button class="btn" id="btn-options-back" data-i18n="options.done">Done</button></div>
     </div>
 
     <!-- Updates list -->
@@ -572,6 +579,8 @@
       <h2 data-i18n="pause.title">Game Menu</h2>
       <div class="menu">
         <button class="btn" id="btn-resume" data-i18n="pause.resume">Back to Game</button>
+        <div id="solo-detail" class="hidden"><div id="solo-stats"></div><div id="solo-save" role="status"></div>
+          <button id="solo-speed" type="button" class="hidden"></button></div>
         <button class="btn hidden" id="btn-time"></button>
         <button class="btn" id="btn-fs" data-i18n="touch.fs">Fullscreen</button>
         <button class="btn hidden cheat-open" id="btn-cheat">🛠 Чит-меню</button>

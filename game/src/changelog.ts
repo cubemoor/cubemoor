@@ -7,8 +7,9 @@ const L = (en: string, ru: string) => ({ en, ru });
 
 export const CHANGELOG: Entry[] = [
   {v:'1.3.2',date:'2026-12-19',tag:L('latest','новое'),
-    n:[L('Contact support and try Frost Mix 2026 in New Year mode','Окно поддержки и Frost Mix 2026 в режиме «Новый год»')],
-    f:[],i:[L('New settings, Balanced graphics and server refresh','Новые настройки, профиль «Баланс» и обновление статуса сервера')]},
+    n:[L('Update center and registration improvements','Центр обновлений и улучшенная регистрация'),L('Separate solo worlds, precision flight, food and air alerts','Раздельные миры, точный полёт, предупреждения о голоде и воздухе'),L('Support in Online and Frost Mix 2026 in New Year mode','Поддержка в разделе «Онлайн» и Frost Mix 2026 в режиме «Новый год»')],
+    f:[L('Menu layout on small screens','Разметка меню на небольших экранах')],
+    i:[L('Balanced graphics and server refresh','Профиль «Баланс» и обновление статуса сервера')]},
   {v:'1.3.1',date:'2026-12-19',
     n:[L('Compact touch controls and an update dialog','Компактное управление и окно обновлений')],
     f:[L('Fullscreen and GPU recovery','Полноэкранный режим и восстановление графики')],

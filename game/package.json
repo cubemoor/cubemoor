@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "release:build": "node scripts/next-build.mjs",
     "dev": "vite --host",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 0.0.0.0 --port 4173",
