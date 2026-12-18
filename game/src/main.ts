@@ -1636,7 +1636,7 @@ function onNetMsg(k: string, from: string, m: any) {
     case 'hurt': if (from === online.hostPid) hurt(Math.min(40, num(m.d)), { fromX: num(m.fx), fromZ: num(m.fz) }); break;
     case 'arr': arrows.spawn(num(m.x), num(m.y), num(m.z), num(m.vx), num(m.vy), num(m.vz), !!m.fp, num(m.d), true); if (m.fp) sfx('bow', num(m.x), num(m.y), num(m.z)); break;
     case 'tnt': tnt.ignite(Math.floor(num(m.x)), Math.floor(num(m.y)), Math.floor(num(m.z)), num(m.f) || 3, true); break;
-    case 'eq': remotes.equip(from, { h: m.h, a: m.a }); break;
+    case 'eq': remotes.equip(from, { h: m.h, a: m.a, pg: m.pg }); break;
     case 'skin': remotes.skin(from, m); break;
     case 'pvp': if (bw && from) hurt(Math.min(20, num(m.d)), { fromX: num(m.fx), fromZ: num(m.fz), kb: bw.sh ? 0.1 : num(m.kb) || 1 }); break;
     case 'shot': if (bw?.sh) shc.onShot(from, m); break;
@@ -1798,11 +1798,16 @@ function pingHTML(ms: number): string {
 let pingShown = '';
 function updatePing() {
   const el = $('ping');
+  if (online && !$('plist').classList.contains('hidden')) showPlist(true);
+  $('netbadge').classList.toggle('api-lost', !!online && (online.pingLost || navigator.onLine === false));
   if (!online || mode === 'title' || !settings.ping) { if (!el.classList.contains('hidden')) el.classList.add('hidden'); pingShown = ''; return; }
-  const h = pingHTML(online.ping);
+  const failed = online.pingLost || navigator.onLine === false;
+  const h = (online.meshCount !== null && !failed ? '<span class="net-count">API</span>' : '') +
+    (failed ? '<span style="color:#ff927d">⚠ API</span>' : pingHTML(online.ping)) +
+    (online.meshCount !== null && online.players.size > 1 ? `<span class="net-peer">RTC ${online.meshCount}</span>` : '');
   if (h !== pingShown) { pingShown = h; el.innerHTML = h; }
   el.classList.remove('hidden');
-  if (!$('plist').classList.contains('hidden')) showPlist(true);
+
 }
 setInterval(() => { updatePing(); if (mode !== 'play') lockHint(false); }, 1000);
 
@@ -4333,40 +4338,65 @@ function obTexts() {
   $('ob-play-l').textContent = o.play; $('ob-nl').textContent = o.online; $('ob-ml').textContent = o.mode; $('ob-wl').textContent = o.world; $('ob-nick-l').textContent = o.nick;
 }
 let obJoining = false;
+let obRequest = 0;
+let obHooks: JoinHooks | null = null;
+let obSession: OnlineSession | null = null;
+async function refreshServer() {
+  if (document.hidden || obJoining || $('online').classList.contains('hidden')) return;
+  const request = ++obRequest, start = performance.now();
+  let timeout = 0;
+  const info = await Promise.race([officialInfo().catch(() => null), new Promise<null>(resolve => {
+    timeout = window.setTimeout(() => resolve(null), 8500);
+  })]);
+  clearTimeout(timeout);
+  if (request !== obRequest || obJoining || document.hidden || $('online').classList.contains('hidden')) return;
+  $('ob-n').textContent = info ? `${info.online}/${info.max}` : '?';
+  $('ob-pill').textContent = info ? `● ${Math.round(performance.now() - start)} ms` : '● ?';
+  $('ob-pill').className = 'sv-pill ' + (info ? 'on' : 'off');
+  if (!info && !$('ob-status').textContent?.trim()) obStatus(OB().off, 'err');
+  if (info && $('ob-status').textContent === OB().off) obStatus('');
+}
+setInterval(() => void refreshServer(), 20000);
+window.addEventListener('online', () => void refreshServer());
+document.addEventListener('visibilitychange', () => void refreshServer());
 function obStatus(text: string, cls = '') { const e = $('ob-status'); e.textContent = text || '\u00a0'; e.className = 'dim ' + cls; }
 async function openOnlineBeta() {
   if (!getAccount()) { authThen = () => void openOnlineBeta(); openAuth(OB().need); return; }
   syncNickLines(); obTexts(); obStatus('');
   $('ob-n').textContent = '…'; $('ob-pill').textContent = '●'; $('ob-pill').className = 'sv-pill on';
   show('online');
-  const info = await officialInfo();
-  if (!$('online').classList.contains('hidden')) {
-    if (info) { $('ob-n').textContent = `${info.online}/${info.max}`; }
-    else { $('ob-n').textContent = '–'; $('ob-pill').className = 'sv-pill off'; obStatus(OB().off, 'err'); }
-  }
+  await refreshServer();
 }
 async function playOnlineBeta() {
   if (obJoining) return;
   const nick = accountNick();
   if (nick.length < 2) { openAuth(OB().need); return; }
+  obRequest++; const hooks: JoinHooks = {}; obHooks = hooks;
   obJoining = true; $<HTMLButtonElement>('ob-play').disabled = true; obStatus(t('net.connecting'));
-  const gone = () => mode !== 'title' || $('online').classList.contains('hidden');
+  const gone = () => obHooks !== hooks || mode !== 'title' || $('online').classList.contains('hidden');
   try {
-    const sess = await OnlineSession.join(OFFICIAL.addr, OFFICIAL.port, nick);
+    const sess = await OnlineSession.join(OFFICIAL.addr, OFFICIAL.port, nick, hooks);
     if (gone()) { sess.dispose(); return; }
+    obSession = sess;
     obStatus(t('net.loadingWorld'));
     const edits = await sess.loadEdits();
     if (gone()) { sess.dispose(); return; }
     localStorage.setItem('cubemoor.server', JSON.stringify({ addr: OFFICIAL.addr, port: OFFICIAL.port }));
     startGame('', false, { sess, edits });
   } catch (e) {
+    if (obHooks !== hooks) return;
+    obSession?.dispose();
     const code = e instanceof JoinFail ? e.code : 'network';
     obStatus(t('net.err.' + code), 'err');
-  } finally { obJoining = false; $<HTMLButtonElement>('ob-play').disabled = false; }
+  } finally { if (obHooks === hooks) { obHooks = null; obSession = null; obJoining = false; $<HTMLButtonElement>('ob-play').disabled = false; } }
 }
 $('mc-online').onclick = () => void openOnlineBeta();
 $('ob-play').onclick = () => void playOnlineBeta();
-$('btn-online-back').onclick = () => show('title');
+$('btn-online-back').onclick = () => {
+  obRequest++; obHooks?.cancel?.(); obHooks = null; obSession?.dispose(); obSession = null;
+  obJoining = false; $<HTMLButtonElement>('ob-play').disabled = false;
+  show('title');
+};
 obTexts();
 setInterval(() => { try { obTexts(); } catch { /* */ } }, 2000); // follows a language switch
 

@@ -78,7 +78,7 @@ function build() {
     done: q('.awa-done'), doneN: q('.awa-dn'), doneS: q('.awa-ds'), title: q('.awa-title'), sub: q('.awa-sub'), swap: q('.awa-swap'), skip: q('.awa-skip'),
     tabUp: q('[data-m=up]'), tabIn: q('[data-m=in]'), eye: q('.awa-eye'), confetti: q('.awa-conf'), x: q('.awa-x'),
   };
-  els.x.onclick = close;
+  els.x.onclick = () => close();
   r.addEventListener('pointerdown', (e) => { if (e.target === r || (e.target as HTMLElement).classList.contains('awa-bg')) close(); });
   window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && root && !root.classList.contains('hidden')) { e.stopPropagation(); close(); } }, true);
   els.tabUp.onclick = () => setMode('up'); els.tabIn.onclick = () => setMode('in');

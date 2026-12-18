@@ -104,6 +104,47 @@ export class AppwriteSocket {
     return r.n <= max;
   }
 
+  get directCount() { return this.mesh?.openCount ?? 0; }
+  private probing = false;
+  private probeVersion = 0;
+  private touched = new Set<string>();
+  private writing = false;
+  private published = false;
+  private retryAt = 0;
+  private failures = 0;
+  private sequence = 0;
+  private received = new Map<string, number>();
+  private resume = () => {
+    if (this.closed || document.hidden) return;
+    this.posAt = this.retryAt = 0;
+    void this.tick();
+    void this.probe();
+  };
+  // Time an actual presence query, not the local adapter. Reuse its result
+  // to recover joins and fallback positions missed by Realtime.
+  private async probe() {
+    if (this.closed || this.probing || document.hidden) return;
+    this.probing = true;
+    this.touched.clear();
+    const version = ++this.probeVersion;
+    const c = performance.now();
+    const timeout = window.setTimeout(() => {
+      if (this.closed || version !== this.probeVersion) return;
+      this.probeVersion++; this.probing = false;
+      this.emit({ t: 'pgLost' });
+    }, 8500);
+    try {
+      const result = await databases.listDocuments(DB, C_PRES, [Query.greaterThan('ts', Date.now() - STALE), Query.limit(100)]);
+      if (this.closed || version !== this.probeVersion || document.hidden) return;
+      this.emit({ t: 'pg', c });
+      for (const d of result.documents) {
+        if (this.touched.has(d.$id) || d.$id === this.uid || !Number.isFinite(d.ts) || Date.now() - d.ts >= STALE) continue;
+        this.live({ events: [`databases.${DB}.collections.${C_PRES}.documents.${d.$id}.update`], payload: d, snapshot: true });
+      }
+    } catch { if (version === this.probeVersion) this.emit({ t: 'pgLost' }); }
+    finally { clearTimeout(timeout); if (version === this.probeVersion) this.probing = false; }
+  }
+
   constructor() {
     queueMicrotask(() => { if (this.closed) return; this.readyState = 1; this.onopen?.(); });
   }
@@ -133,8 +174,8 @@ export class AppwriteSocket {
     switch (m.t) {
       case 'k': if (Array.isArray(m.m)) for (const x of m.m) this.handle(x); break;
       case 'join': if (!this.started) { this.started = true; void this.start(String(m.nick ?? '')); } break;
-      case 'pg': this.emit({ t: 'pg', c: m.c }); break;
-      case 'p': this.lastPos = m; this.mesh?.sendU(null, { ...m, f: this.uid, n: this.nick }); break;
+      case 'pg': void this.probe(); break;
+      case 'p': this.lastPos = { ...m, seq: ++this.sequence }; this.mesh?.sendU(null, { ...this.lastPos, f: this.uid, n: this.nick }); break;
       case 'b': this.edit(m.e); break;
       case 'c': this.chat(String(m.m ?? '')); break;
       case 'x': this.relayX(m); break;
@@ -154,6 +195,9 @@ export class AppwriteSocket {
   close(code = 1000) {
     if (this.closed) return;
     this.closed = true;
+    this.probeVersion++;
+    window.removeEventListener('online', this.resume);
+    document.removeEventListener('visibilitychange', this.resume);
     this.readyState = 3;
     for (const t of this.timers) clearInterval(t);
     clearTimeout(this.flushT);
@@ -162,7 +206,7 @@ export class AppwriteSocket {
     if (this.uid) {
       void this.saveAll().catch(() => { /* */ });
       void this.saveBlob(true).catch(() => { /* */ });
-      void databases.deleteDocument(DB, C_PRES, this.uid).catch(() => { /* already gone */ });
+      if (this.published && !this.writing) void databases.deleteDocument(DB, C_PRES, this.uid).catch(() => { /* already gone */ });
     }
     queueMicrotask(() => { try { this.onclose?.({ code }); } catch { /* */ } });
   }
@@ -172,6 +216,7 @@ export class AppwriteSocket {
     try {
       let me: { $id: string; name: string; labels?: string[] };
       try { me = (await account.get()) as unknown as { $id: string; name: string; labels?: string[] }; } catch { return this.fail('network'); }
+      if (this.closed) return;
       this.uid = me.$id;
       this.nick = String(me.name || wantNick || 'Player').slice(0, 16);
       this.admin = Array.isArray(me.labels) && me.labels.includes('admin');
@@ -182,12 +227,14 @@ export class AppwriteSocket {
       try { await this.loadStaff(); } catch (e) { console.warn('online beta: staff not loaded', e); }
       if (this.admin || this.staff.has(this.uid)) markDev(this.nick);
       const world = await this.world();
+      if (this.closed) return;
       this.t0 = world.t0;
       const now = Date.now();
       const list = await databases.listDocuments(DB, C_PRES, [Query.greaterThan('ts', now - STALE), Query.limit(100)]);
+      if (this.closed) return;
       const others = (list.documents as unknown as { $id: string; nick: string; ts: number; jt: number }[])
         .filter((d) => d.$id !== this.uid && now - Number(d.ts) < STALE);
-      for (const d of others) this.players.set(d.$id, { n: String(d.nick), seen: now, jt: Number(d.jt) || 0 });
+      for (const d of others) this.players.set(d.$id, { n: String(d.nick), seen: Math.min(now, Number(d.ts)), jt: Number(d.jt) || 0 });
       this.host = this.pickHost();
       this.emit({
         t: 'hello', pid: this.uid, host: this.host,
@@ -195,10 +242,11 @@ export class AppwriteSocket {
         players: others.map((d) => ({ i: d.$id, n: String(d.nick), ...this.dev(d.$id) })),
       });
       // the mailbox for connections between players, and live updates (nothing is missed while the world loads)
+      if (this.closed) return;
       this.mesh = new Mesh(this.uid, {
         onMsg: (from, m) => this.fromPeer(from, m),
         onOpen: (id) => this.peerOpen(id),
-        onClose: (id) => { this.streams.delete(id); this.goneCb?.(id); },
+        onClose: (id) => { this.received.delete(id); this.streams.delete(id); this.goneCb?.(id); },
         onTrack: (id, st) => { this.streams.set(id, st); this.trackCb?.(id, st); },
         signal: (to, kind, data) => { void databases.createDocument(DB, C_SIG, ID.unique(), { from: this.uid, to, kind, data, ts: Date.now() }, [Permission.read(Role.user(to)), Permission.delete(Role.user(to))]).catch(() => { /* */ }); },
       });
@@ -206,10 +254,14 @@ export class AppwriteSocket {
       const ch = [C_CHUNKS, C_PRES, C_CHAT, C_CLOCK, C_SIG, C_TILES, C_MODES, C_BANS, C_STAFF].map((c) => `databases.${DB}.collections.${c}.documents`);
       this.unsub = client.subscribe(ch, (r: any) => this.live(r)) as unknown as () => void;
       await this.loadChunks();
+      if (this.closed) return;
       await this.loadTiles();
       if (this.isHost) { const ms = await this.loadBlob(); this.emit({ t: 'hostdata', ms }); }
+      if (this.closed) return;
       await this.writePresence(true);
       if (this.closed) return;
+      window.addEventListener('online', this.resume);
+      document.addEventListener('visibilitychange', this.resume);
       this.emit({ t: 'ready' });
       for (const id of this.players.keys()) this.mesh.ensure(id);
       this.timers.push(window.setInterval(() => void this.tick(), 1000));
@@ -241,7 +293,7 @@ export class AppwriteSocket {
 
   private async loadChunks() {
     let after = '';
-    for (;;) {
+    while (!this.closed) {
       const q: string[] = [Query.limit(100)];
       if (after) q.push(Query.cursorAfter(after));
       const r = await databases.listDocuments(DB, C_CHUNKS, q);
@@ -264,7 +316,7 @@ export class AppwriteSocket {
   private async loadTiles() {
     try {
       let after = '';
-      for (;;) {
+      while (!this.closed) {
         const q: string[] = [Query.limit(100)];
         if (after) q.push(Query.cursorAfter(after));
         const r = await databases.listDocuments(DB, C_TILES, q);
@@ -319,6 +371,10 @@ export class AppwriteSocket {
       case 'p': {
         const q = this.players.get(from); if (q) q.seen = Date.now();
         if (![m.x, m.y, m.z].every(Number.isFinite) || Math.abs(m.x) > 3e7 || Math.abs(m.z) > 3e7) break;
+        if (Number.isSafeInteger(m.seq)) {
+          if (m.seq <= (this.received.get(from) ?? -1)) break;
+          this.received.set(from, m.seq);
+        }
         this.where.set(from, { x: m.x, z: m.z });
         if (m.cr && !this.creative.has(from)) {
           this.cheaters.add(from); // creative mode that no admin gave: everything this player builds or drops is ignored
@@ -328,7 +384,7 @@ export class AppwriteSocket {
         break;
       }
       case 'b': this.remoteEdits(m.e, from); break;
-      case 'x': { if (!this.allow(from, 'x', 1, 400, 1000)) break; const { f: _f, t: _t, ...rest } = m; this.emit({ t: 'x', from, ...rest }); break; }
+      case 'x': { if (!this.allow(from, 'x', 1, 400, 1000)) break; const { f: _f, t: _t, ...rest } = m; this.emit({ ...rest, t: 'x', from }); break; }
       case 'vc': break; // old packet voice: replaced by WebRTC audio
       case 'd+': if (this.cheaters.has(from) || !this.allow(from, 'd', 1, 80)) break; this.dropAdd(m, false); this.emit({ ...this.pub(m), t: 'd+' }); break;
       case 'drops': if (Array.isArray(m.l)) for (const d of m.l) { this.dropAdd(d, false); } this.emit({ t: 'drops', l: m.l }); break;
@@ -358,11 +414,13 @@ export class AppwriteSocket {
     if (col === C_PRES) {
       const id = String(p.$id);
       if (id === this.uid) return;
+      if (this.probing && !r.snapshot) this.touched.add(id);
       if (/\.delete/.test(ev)) { this.dropPlayer(id); return; }
       const nick = String(p.nick ?? '?').slice(0, 20), jt = Number(p.jt) || 0;
       let q = this.players.get(id);
-      if (!q) { q = { n: nick, seen: Date.now(), jt }; this.players.set(id, q); this.emit({ t: 'j', i: id, n: nick, ...this.dev(id) }); this.checkHost(); }
-      q.seen = Date.now(); q.jt = jt || q.jt;
+      if (!q) { q = { n: nick, seen: r.snapshot ? 0 : Date.now(), jt }; this.players.set(id, q); this.emit({ t: 'j', i: id, n: nick, ...this.dev(id) }); this.checkHost(); }
+      if (jt && jt !== q.jt) { this.received.delete(id); this.mesh?.drop(id); q.jt = jt; this.checkHost(); }
+      q.seen = r.snapshot ? Math.max(q.seen, Math.min(Date.now(), Number(p.ts))) : Date.now();
       this.mesh?.ensure(id);
       if (this.mesh?.connected(id)) return; // the direct channel delivers the position
       this.emit({ t: 'p', i: id, n: nick, x: p.x, y: p.y, z: p.z, yw: p.yw, pt: p.pt, sn: p.sn, dd: p.dd, ...(p.cr ? { cr: 1 } : {}), ...this.dev(id) });
@@ -406,7 +464,7 @@ export class AppwriteSocket {
   }
   private dropPlayer(id: string) {
     const q = this.players.get(id); if (!q) return;
-    this.players.delete(id);
+    this.players.delete(id); this.received.delete(id);
     this.mesh?.drop(id);
     this.streams.delete(id); this.goneCb?.(id);
     this.where.delete(id); this.rate.delete(id + 'b'); this.warned.delete(id); this.cheaters.delete(id);
@@ -479,7 +537,12 @@ export class AppwriteSocket {
     if (sent.length) this.mesh?.sendR(null, { t: 'b', f: this.uid, e: sent });
     if (!this.flushT) this.flushT = window.setTimeout(() => { this.flushT = 0; void this.saveAll().catch(() => { /* retried */ }); }, FLUSH_MS);
   }
-  private async saveAll() {
+  private saving: Promise<void> = Promise.resolve();
+  private saveAll() {
+    this.saving = this.saving.then(() => this.saveBatch(), () => this.saveBatch());
+    return this.saving;
+  }
+  private async saveBatch() {
     const keys = [...this.dirty.keys()];
     for (const key of keys) {
       const entries = this.dirty.get(key); if (!entries || !entries.size) { this.dirty.delete(key); continue; }
@@ -525,7 +588,7 @@ export class AppwriteSocket {
   }
   private dropAdd(m: Json, mine: boolean) {
     if (typeof m.n !== 'string' || m.n.length > 40 || !Number.isInteger(m.id) || !Number.isInteger(m.c)) return;
-    const d: DropRec = { ...m, t: Date.now() - Math.max(0, Number(m.a) || 0) * 1000 };
+    const d: DropRec = { ...m, n: m.n, t: Date.now() - Math.max(0, Number(m.a) || 0) * 1000 };
     const now = Date.now();
     for (const [k, v] of this.drops) if (now - v.t > DROP_LIFE) this.drops.delete(k);
     this.drops.set(d.n, d);
@@ -709,8 +772,8 @@ export class AppwriteSocket {
     for (const [id, q] of [...this.players]) if (now - q.seen > STALE) this.dropPlayer(id);
     for (const id of this.players.keys()) this.mesh?.ensure(id);
     void this.saveBlob().catch(() => { /* */ });
-    const m = this.lastPos; if (!m) return;
-    const sig = `${m.x},${m.y},${m.z},${m.yw},${m.pt},${m.sn},${m.dd}`;
+    const m = this.lastPos ?? {}; if (this.writing || now < this.retryAt) return;
+    const sig = `${m.x},${m.y},${m.z},${m.yw},${m.pt},${m.sn},${m.dd},${m.cr}`;
     const direct = (this.mesh?.openCount ?? 0) > 0 && (this.mesh?.openCount ?? 0) >= this.players.size;
     const gap = direct || !this.players.size ? HEARTBEAT : 1500;
     if ((sig !== this.posSent && now - this.posAt >= gap) || now - this.posAt >= HEARTBEAT) await this.writePresence(false);
@@ -722,11 +785,23 @@ export class AppwriteSocket {
       nick: this.nick, x: Number(m.x ?? 0), y: Number(m.y ?? 40), z: Number(m.z ?? 0), yw: Number(m.yw ?? 0), pt: Number(m.pt ?? 0),
       sn: Number(m.sn ?? 0), dd: Number(m.dd ?? 0), cr: Number(m.cr ?? 0), ts: now, jt: this.jt,
     };
-    this.posSent = `${m.x},${m.y},${m.z},${m.yw},${m.pt},${m.sn},${m.dd}`; this.posAt = now;
-    try { await databases.updateDocument(DB, C_PRES, this.uid, doc); }
-    catch (e: any) {
-      if (e?.code === 404 || first) { try { await databases.createDocument(DB, C_PRES, this.uid, doc, [Permission.update(Role.user(this.uid)), Permission.delete(Role.user(this.uid))]); } catch (e2) { if (first) throw e2; } }
-      else console.warn('presence failed', e);
+    this.writing = true;
+    try {
+      try { await databases.updateDocument(DB, C_PRES, this.uid, doc); }
+      catch (e: any) {
+        if (this.closed || (e?.code !== 404 && !(first && e?.code === 401))) throw e;
+        await databases.createDocument(DB, C_PRES, this.uid, doc, [Permission.update(Role.user(this.uid)), Permission.delete(Role.user(this.uid))]);
+      }
+      this.published = true;
+      this.failures = this.retryAt = 0;
+      this.posSent = `${m.x},${m.y},${m.z},${m.yw},${m.pt},${m.sn},${m.dd},${m.cr}`; this.posAt = now;
+    } catch (e) {
+      if (first) throw e;
+      this.retryAt = Date.now() + Math.min(12000, 1000 * 2 ** this.failures++);
+      console.warn('presence failed', e);
+    } finally {
+      this.writing = false;
+      if (this.closed && this.published) void databases.deleteDocument(DB, C_PRES, this.uid).catch(() => {});
     }
   }
 }

@@ -6,7 +6,7 @@ const env = import.meta.env as Record<string, string | undefined>;
 const ICE: RTCIceServer[] = [
   { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:global.stun.twilio.com:3478'] },
   // your own TURN server (best): VITE_TURN_URL=turn:host:443?transport=tcp,turns:host:443  VITE_TURN_USER / VITE_TURN_PASS
-  ...(env.VITE_TURN_URL ? [{ urls: String(env.VITE_TURN_URL).split(','), username: env.VITE_TURN_USER || '', credential: env.VITE_TURN_PASS || '' }]
+  ...(env.VITE_TURN_URL && env.VITE_TURN_URL !== 'none' ? [{ urls: String(env.VITE_TURN_URL).split(',').map(v => v.trim()).filter(Boolean), username: env.VITE_TURN_USER || '', credential: env.VITE_TURN_PASS || '' }]
     // otherwise the public Open Relay of Metered (free, no promises: it only helps when two players cannot reach each other directly;
     // port 443 over TCP also gets through strict networks). Set VITE_TURN_URL=none to switch it off.
     : env.VITE_TURN_URL === 'none' ? [] : [{ urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443', 'turn:openrelay.metered.ca:443?transport=tcp'], username: 'openrelayproject', credential: 'openrelayproject' }]),
@@ -41,6 +41,7 @@ const waitIce = (pc: RTCPeerConnection) => new Promise<void>((res) => {
 export class Mesh {
   private peers = new Map<string, Peer>();
   private failedAt = new Map<string, number>();
+  private retries = new Map<string, number>();
   private dead = false;
   private mic: MediaStreamTrack | null = null;
   constructor(private me: string, private ev: MeshEvents) {}
@@ -53,7 +54,7 @@ export class Mesh {
   /** called for every player we know about: the one with the smaller id starts the connection */
   ensure(id: string) {
     if (this.dead || !this.supported || id === this.me || this.peers.has(id)) return;
-    if (Date.now() - (this.failedAt.get(id) ?? 0) < 20_000) return;
+    if (Date.now() < (this.failedAt.get(id) ?? 0)) return;
     if (this.peers.size >= MAX_PEERS) return;
     if (this.me < id) void this.offer(id);
   }
@@ -66,10 +67,10 @@ export class Mesh {
       if (ch.label === 'r') p.r = ch; else p.u = ch;
       ch.onopen = () => this.check(p);
       ch.onclose = () => { if (this.peers.get(id) === p) this.fail(id); };
-      ch.onmessage = (e) => { try { this.ev.onMsg(id, JSON.parse(String(e.data))); } catch { /* broken packet */ } };
+      ch.onmessage = (e) => { if (this.peers.get(id) !== p) return; try { this.ev.onMsg(id, JSON.parse(String(e.data))); } catch { /* broken packet */ } };
     };
     // voice: one audio line in every connection from the start, so the microphone can be switched on without a new negotiation
-    pc.ontrack = (e) => { try { this.ev.onTrack?.(id, e.streams[0] ?? new MediaStream([e.track])); } catch { /* */ } };
+    pc.ontrack = (e) => { if (this.peers.get(id) !== p) return; try { this.ev.onTrack?.(id, e.streams[0] ?? new MediaStream([e.track])); } catch { /* */ } };
     if (initiator) { const tr = pc.addTransceiver('audio', { direction: 'sendrecv' }); if (this.mic) void tr.sender.replaceTrack(this.mic).catch(() => { /* */ }); }
     if (initiator) { wire(pc.createDataChannel('r')); wire(pc.createDataChannel('u', { ordered: false, maxRetransmits: 0 })); }
     else pc.ondatachannel = (e) => wire(e.channel);
@@ -82,28 +83,31 @@ export class Mesh {
     return p;
   }
   private check(p: Peer) {
-    if (p.open || this.dead) return;
-    if (p.r?.readyState === 'open' && p.u?.readyState === 'open') { p.open = true; clearTimeout(p.timer); this.ev.onOpen(p.id); }
+    if (p.open || this.dead || this.peers.get(p.id) !== p) return;
+    if (p.r?.readyState === 'open' && p.u?.readyState === 'open') { p.open = true; this.retries.delete(p.id); this.failedAt.delete(p.id); clearTimeout(p.timer); this.ev.onOpen(p.id); }
   }
   private async offer(id: string) {
-    const p = this.make(id, true);
+    let attempt: Peer | undefined;
     try {
+      const p = attempt = this.make(id, true);
       const o = await p.pc.createOffer();
       await p.pc.setLocalDescription({ type: o.type, sdp: tuneOpus(o.sdp || '') });
       await waitIce(p.pc);
       if (this.peers.get(id) !== p || !p.pc.localDescription) return;
       this.ev.signal(id, 'offer', JSON.stringify(p.pc.localDescription));
-    } catch { this.fail(id); }
+    } catch { if (!attempt) { this.fail(id); this.backoff(id); } else if (this.peers.get(id) === attempt) this.fail(id); }
   }
   /** an offer / answer arrived through the signalling mailbox */
   async onSignal(from: string, kind: string, data: string) {
     if (this.dead || !this.supported || from === this.me) return;
+    let attempt: Peer | undefined;
     try {
       const desc = JSON.parse(data) as RTCSessionDescriptionInit;
       if (kind === 'offer') {
         const old = this.peers.get(from);
+        if (!old && this.peers.size >= MAX_PEERS) return;
         if (old) { if (old.open && !old.initiator) return; this.fail(from, true); } // a new attempt replaces a stuck one
-        const p = this.make(from, false);
+        const p = attempt = this.make(from, false);
         await p.pc.setRemoteDescription(desc);
         for (const tr of p.pc.getTransceivers()) {
           if (tr.receiver.track.kind !== 'audio') continue;
@@ -116,21 +120,26 @@ export class Mesh {
         if (this.peers.get(from) !== p || !p.pc.localDescription) return;
         this.ev.signal(from, 'answer', JSON.stringify(p.pc.localDescription));
       } else if (kind === 'answer') {
-        const p = this.peers.get(from);
+        const p = attempt = this.peers.get(from);
         if (p && p.initiator && p.pc.signalingState === 'have-local-offer') await p.pc.setRemoteDescription(desc);
       }
-    } catch { this.fail(from); }
+    } catch { if (attempt && this.peers.get(from) === attempt) this.fail(from); }
+  }
+  private backoff(id: string) {
+    const n = Math.min(4, this.retries.get(id) ?? 0);
+    this.retries.set(id, n + 1);
+    this.failedAt.set(id, Date.now() + 2000 * 2 ** n + Math.random() * 1000);
   }
   private fail(id: string, silent = false) {
     const p = this.peers.get(id); if (!p) return;
     this.peers.delete(id);
     clearTimeout(p.timer);
     try { p.pc.close(); } catch { /* */ }
-    if (!silent) this.failedAt.set(id, Date.now());
+    if (!silent) this.backoff(id);
     if (p.open && !silent) this.ev.onClose(id);
   }
   /** a player left the game */
-  drop(id: string) { this.fail(id, true); this.failedAt.delete(id); }
+  drop(id: string) { this.fail(id, true); this.failedAt.delete(id); this.retries.delete(id); }
 
   private targets(to: string | null): Peer[] {
     if (to) { const p = this.peers.get(to); return p?.open ? [p] : []; }
@@ -151,7 +160,7 @@ export class Mesh {
     const s = JSON.stringify(o);
     for (const p of this.targets(to)) {
       const ch = kind === 'r' ? p.r : p.u;
-      if (ch && ch.readyState === 'open' && (kind === 'r' || ch.bufferedAmount < 256_000)) { try { ch.send(s); } catch { /* channel closing */ } }
+      if (ch && ch.readyState === 'open' && (kind === 'r' || ch.bufferedAmount < 16_384)) { try { ch.send(s); } catch { /* channel closing */ } }
     }
   }
   closeAll() {

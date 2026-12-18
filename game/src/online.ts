@@ -224,6 +224,9 @@ export class OnlineSession {
   pid = '';
   /** round trip to the server in ms (-1 = not measured yet) */
   ping = -1;
+  pingLost = false;
+  private warmup = 0;
+  get meshCount() { return this.ws instanceof AppwriteSocket ? this.ws.directCount : null; }
   private pgS: number[] = [];
   private pgT = 0;
   info!: ServerInfo;
@@ -360,8 +363,10 @@ export class OnlineSession {
         if (m.t === 'ready' && !settled) {
           sessionStorage.removeItem('cubemoor.reloaded');
           clearInterval(this.pgT);
-          const pg = () => { if (this.ws === ws) this.send({ t: 'pg', c: 0 }); else if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'pg', c: Math.round(performance.now()) })); };
-          pg(); setTimeout(pg, 800); this.pgT = window.setInterval(pg, relay && !this.mini ? 15000 : 3000);
+          const pg = () => { if (this.dead || document.hidden) return; if (this.ws === ws) this.send({ t: 'pg', c: 0 }); else if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'pg', c: Math.round(performance.now()) })); };
+          pg();
+          if (!(ws instanceof AppwriteSocket)) this.warmup = window.setTimeout(pg, 800);
+          this.pgT = window.setInterval(pg, ws instanceof AppwriteSocket ? 12000 : relay && !this.mini ? 15000 : 3000);
         }
         if (m.t === 'ready' && !settled) { document.addEventListener('visibilitychange', this.onVis); this.onVis(); }
         if (m.t === 'ready' && !settled) { settled = true; clearTimeout(to); this.ready = true; clearInterval(this.pingT); if (!relay) this.pingT = window.setInterval(() => { if (ws.readyState === 1) ws.send('ping'); }, 20000); resolve(); return; }
@@ -371,7 +376,7 @@ export class OnlineSession {
       ws.onclose = (e: { code: number }) => {
         if (!settled) return fail('network');
         if (this.dead) return;
-        this.dead = true;
+        this.dispose();
         // lost the direct connection mid-game: next time try the relay first (helps where Cloudflare is throttled)
         if (!relay && (e.code === 1006 || e.code === 1005)) directBad();
         this.onKick?.(e.code === 4100 ? 'bwend' : e.code === 4001 ? 'stopped' : e.code === 4002 ? 'restarted' : e.code === 4003 ? 'deleted' : e.code === 4004 ? 'expired' : e.code === 4005 ? 'banned' : e.code === 4006 ? 'maint' : 'network');
@@ -415,17 +420,19 @@ export class OnlineSession {
       case 'x': this.onX?.(String(m.k), String(m.from), m); break;
       case 'vc': this.onVoice?.(String(m.i), m.d); break;
       case 'gm': case 'pkm': case 'pks': case 'pkt': this.onPack?.(m); break;
+      case 'pgLost': this.pingLost = true; this.ping = -1; this.pgS = []; break;
       case 'pg': {
         const rtt = performance.now() - Number(m.c);
         if (!(Number.isFinite(rtt) && rtt >= 0 && rtt < 30000)) break;
         if (document.hidden) break; // a background tab answers late: that is not the connection
-        this.pgS.push(rtt); if (this.pgS.length > 7) this.pgS.shift();
+        this.pingLost = false;
+        this.pgS.push(rtt); if (this.pgS.length > (this.ws instanceof AppwriteSocket ? 3 : 7)) this.pgS.shift();
         const srt = [...this.pgS].sort((a, b) => a - b);
         // the median ignores single spikes (a frame hitch, a chunk being built); smoothing stops the number from jumping
         const med = srt[srt.length >> 1];
         this.ping = this.ping < 0 || this.pgS.length < 3 ? med : this.ping * 0.6 + med * 0.4;
         // a direct connection that is this slow is usually throttled: use the relay through the site next time
-        if (this.transport === 'ws' && this.pgS.length >= 5 && srt[0] > 900) directBad();
+        if (this.ws instanceof WebSocket && this.pgS.length >= 5 && srt[0] > 900) directBad();
         break;
       }
       case 'host': this.hostPid = m.pid; this.hostMs = undefined; this.onHost?.(); break;
@@ -476,13 +483,14 @@ export class OnlineSession {
   private send(payload: unknown) {
     if (this.dead || this.ws.readyState !== 1) return;
     let m = payload as Record<string, unknown>;
+    if (m.t === 'pg' && this.ws instanceof AppwriteSocket) { this.ws.send(JSON.stringify(m)); return; }
     if (m.t === 'pg') m = { ...m, c: Math.round(performance.now()) }; // stamped when queued: the shown ping includes our own send delay
     if (m.t === 'join' || m.t === 'mp' || m.t === 'vc') { this.flushOut(); this.ws.send(JSON.stringify(m)); return; }
     // only the newest position / ping / mob snapshot / equipment matters
     const k = m.t === 'p' || m.t === 'pg' ? String(m.t) : m.t === 'x' && !m.to && (m.k === 'ms' || m.k === 'eq') ? 'x' + m.k : '';
     const i = k ? this.outQ.findIndex((q) => q.k === k) : -1;
     if (i >= 0) this.outQ[i].m = m; else this.outQ.push({ k, m });
-    const wait = this.ws instanceof WebSocket ? (k === 'p' ? 40 : 60) : this.ws instanceof AppwriteSocket ? 300 : !this.eco ? 500 : k ? 700 : 350;
+    const wait = this.ws instanceof WebSocket ? (k === 'p' ? 40 : 60) : this.ws instanceof AppwriteSocket ? (k === 'p' ? 16 : 35) : !this.eco ? 500 : k ? 700 : 350;
     const due = performance.now() + wait;
     if (!this.outT || due < this.outDue - 30) { clearTimeout(this.outT); this.outDue = due; this.outT = window.setTimeout(() => this.flushOut(), wait); }
   }
@@ -565,7 +573,7 @@ export class OnlineSession {
     // 1.1.1: fewer packets (Cloudflare request limit): alone on the server - every 3 s, nobody within 80 blocks - ~1 s,
     // somebody close - 5 a second (bundled with everything else)
     const eco = this.eco;
-    const fast = this.ws instanceof WebSocket; // direct socket: send positions 10 times a second
+    const fast = this.ws instanceof WebSocket || (this.meshCount ?? 0) > 0; // direct socket: send positions 10 times a second
     const gap = this.players.size <= 1 ? (eco ? 6 : 3) : this.nearDist(p.x, p.z) > 80 ? (eco ? 2.5 : 1.2) : eco ? 0.5 : fast ? 0.1 : 0.3;
     if (this.tPos >= gap) {
       this.tPos = 0;
@@ -597,7 +605,13 @@ export class OnlineSession {
   };
 
   dispose() {
+    if (this.dead) return;
+    if (this.ready && this.ws instanceof AppwriteSocket && this.ws.readyState === 1) {
+      while (this.outEdits.length) this.send({ t: 'b', e: this.outEdits.splice(0, 500) });
+      this.flushOut();
+    }
     this.dead = true;
+    clearTimeout(this.outT); clearTimeout(this.warmup); this.outQ = [];
     clearTimeout(this.afkT); document.removeEventListener('visibilitychange', this.onVis);
     clearInterval(this.pingT);
     clearInterval(this.pgT);
@@ -887,7 +901,7 @@ export class RemotePlayers {
     const r = this.map.get(id);
     const pg = typeof e.pg === 'number' && Number.isFinite(e.pg) ? Math.max(-1, Math.min(9999, Math.round(e.pg))) : -1;
     this.pings.set(id, pg);
-    if (!r) { this.pendingEq.set(id, { h, a }); return; }
+    if (!r) { this.pendingEq.set(id, { h, a, pg }); return; }
     r.ping = pg;
     r.setHeld(h, this.itemMat);
     r.setArmor(a);
@@ -982,7 +996,7 @@ export class RemotePlayers {
       this.map.set(s.id, r);
       this.group.add(r.root);
       const e = this.pendingEq.get(s.id);
-      if (e) { this.pendingEq.delete(s.id); r.setHeld(e.h, this.itemMat); r.setArmor(e.a); }
+      if (e) { this.pendingEq.delete(s.id); r.ping = e.pg ?? -1; r.setHeld(e.h, this.itemMat); r.setArmor(e.a); }
       const sk = this.pendingSkin.get(s.id);
       if (sk) { this.pendingSkin.delete(s.id); this.skin(s.id, sk); }
       if (r.cosV < 0) { const rr = r; rr.cosV = 0; cosOf(rr.nick, (c) => { if (this.map.get(s.id) === rr) { rr.setCos(rr.hat ? { ...c, head: 'hat_santa' } : c); this.retag(rr); } }); }
@@ -1006,17 +1020,16 @@ export class RemotePlayers {
   }
 
   remove(id: string) {
+    this.pings.delete(id); this.pendingEq.delete(id); this.pendingSkin.delete(id);
     const r = this.map.get(id);
     if (!r) return;
     this.group.remove(r.root);
     r.dispose();
     this.map.delete(id);
-    this.pendingEq.delete(id);
-    this.pendingSkin.delete(id);
     this.talkSp.delete(id);
   }
 
-  clear() { for (const id of [...this.map.keys()]) this.remove(id); this.pendingEq.clear(); this.tagColor.clear(); }
+  clear() { for (const id of [...this.map.keys()]) this.remove(id); this.pendingEq.clear(); this.pendingSkin.clear(); this.pings.clear(); this.tagColor.clear(); }
 
   /** 1.1.1: distance to the nearest other player doing this emote (Infinity = none) */
   /** 1.1.2: where a player is and which emote they play (drink sounds) */

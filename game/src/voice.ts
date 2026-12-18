@@ -90,7 +90,7 @@ function upsample(pcm: Float32Array, rate: number): Float32Array {
 }
 
 // ------------------------------------------------------------------ voice chat
-interface Peer { gain: GainNode; pan: StereoPannerNode | null; next: number; last: number; lead: number; level: number; an?: AnalyserNode; el?: HTMLAudioElement; node?: MediaStreamAudioSourceNode; buf?: Float32Array }
+interface Peer { gain: GainNode; pan: StereoPannerNode | null; next: number; last: number; lead: number; level: number; an?: AnalyserNode; el?: HTMLAudioElement; node?: MediaStreamAudioSourceNode; buf?: Float32Array<ArrayBuffer> }
 /** direct audio connections to the other players (provided by the online session when it has them) */
 export interface VoiceRtc { setTrack(t: MediaStreamTrack | null): void; onTrack(cb: (pid: string, s: MediaStream) => void): void; onGone(cb: (pid: string) => void): void }
 export interface VoiceHooks {

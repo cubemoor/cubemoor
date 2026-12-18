@@ -636,7 +636,7 @@ class StarDragon implements CosFx {
     this.head.rotation.x = Math.sin(this.t * 1.3) * 0.12 - (this.nextPuff < 0.4 ? 0.25 : 0);
     this.tail.forEach((sg, i) => { sg.rotation.y = Math.sin(this.t * 2.4 - i * 0.7) * 0.28; sg.rotation.x = 0.22 + Math.sin(this.t * 1.6 - i * 0.5) * 0.06; });
     if (this.baseY === null) this.baseY = this.group.position.y;
-    this.group.position.y = this.baseY + Math.abs(Math.sin(this.t * 2.2)) * 0.25;
+    this.group.position.y = (this.baseY ?? 0) + Math.abs(Math.sin(this.t * 2.2)) * 0.25;
     // blink
     this.blinkT -= dt; if (this.blinkT < -0.12) this.blinkT = 2 + Math.random() * 3;
     for (const e of this.eyes) e.scale.y = this.blinkT < 0 ? 0.15 : 1;
