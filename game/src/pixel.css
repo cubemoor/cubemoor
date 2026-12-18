@@ -1,0 +1,25 @@
+/* Pixel layer, loaded after Frost. Retain existing layout, touch targets and game scale. */
+:root{--pixel:'VT323','CubeCyr',monospace;--rim:inset 3px 3px #ffffff38,inset -3px -3px #02091480,0 3px #050c18;--grain:linear-gradient(90deg,#ffffff07 50%,transparent 50%) 0 0/8px 8px,linear-gradient(#0001 50%,transparent 50%) 0 0/8px 8px}
+html body :is(.screen,#hud,#cm-release,#aw-auth,#ice-contact,dialog):not(canvas),html body :is(.screen,#hud,#cm-release,#aw-auth,#ice-contact,dialog) :not(svg,path){font-family:var(--pixel)!important;border-radius:0!important}
+html body :is(.screen,#cm-release,#aw-auth,#ice-contact) :is(button,h2,.btn,.mc-btn,input,select,.panel,.mode-card,.ob-card,.otab,.orow,.betatag){font-weight:400!important;letter-spacing:0!important;backdrop-filter:none!important}
+html body :is(#worlds,#online,#options,#controls,#modes).screen{background:linear-gradient(#0912269e,#080f20ec),repeating-linear-gradient(0deg,transparent 0 30px,#09162b 30px 32px),repeating-linear-gradient(90deg,#36556a 0 62px,#223a51 62px 64px,#314961 64px 126px,#21394c 126px 128px)!important}
+html body :is(#worlds,#online,#options,#title.bm,#pause,#auth,#aw-auth,#cm-release,.screen) :is(.panel.w-panel,.ob-card,.awa-card,.auth-panel,.mode-card,.mc-menu,.orow,.ob-stats>div),html body #cm-release{background:var(--grain),#172c42!important;border:3px solid #07121f!important;box-shadow:var(--rim)!important}
+html body :is(#title.bm,#worlds,#online,#options,#pause,#cm-release,#aw-auth,.screen) :is(.btn,.mc-btn,.otab,.solo-tabs button,#solo-speed,.awa-go,#ice-refresh,#cm-check,.sw),html body #cm-release button{background:var(--grain),linear-gradient(var(--stone,#456283) 50%,#0002 50%),var(--stone,#456283)!important;border:2px solid #061120!important;color:#f3faff!important;text-shadow:2px 2px #0b1526!important;box-shadow:var(--rim)!important;transition:none!important}
+#title #mc-play,#online #ob-play,#worlds #btn-continue,#worlds #btn-mode[aria-pressed=true],#options .on,#solo-speed[aria-pressed=true]{--stone:#26765b}
+#title #mc-online,#worlds #solo-creative[aria-pressed=true]{--stone:#6557a5}
+#worlds #btn-delete{--stone:#953e4a}
+html body :is(.screen,dialog,#aw-auth) button:enabled:is(:hover,:focus-visible){outline:2px solid #ffdf89!important;outline-offset:-3px;filter:brightness(1.16)}
+html body .screen button:disabled{filter:grayscale(.8);opacity:.56}
+html body #worlds :is(#seed,#save-info),html body #aw-auth input{background:#091827!important;border:2px solid!important;border-color:#030e1c #56728e #56728e #030e1c!important;color:#ccf4ff!important;font-size:17px!important}
+#worlds .solo-tabs button:before{content:'';display:inline-block;width:14px;height:14px;margin-right:6px;vertical-align:middle;background:linear-gradient(#90df69 28%,#4b9040 28% 43%,#97633a 43% 75%,#6c432f 75%);box-shadow:0 0 0 2px #081425}
+#worlds .solo-tabs #solo-creative:before{background:linear-gradient(135deg,#e4fdff 25%,#73ddf4 25% 50%,#638afb 50% 75%,#403984 75%)}
+#worlds .solo-tabs button{font-size:clamp(14px,4vw,19px);overflow-wrap:anywhere}
+#hud #hotbar{background:#122035e8;border:2px solid #070e18;box-shadow:0 3px #0008}
+#hud #hotbar .slot,#inventory .gui .gs:not(:hover){border-color:#0b1928 #7491a6 #7491a6 #0b1928;background-color:#304356;box-shadow:inset 2px 2px #0c1d30}
+#hud #hotbar .slot.sel{border-color:#fff3ac;background:#936927;box-shadow:0 0 0 2px #25190b,inset 2px 2px #d59645}
+#inventory .gui,#inventory .rbook{background:var(--grain),#b1c6cd!important;box-shadow:var(--rim)!important;outline:3px solid #0b1928}
+#inventory .gs:hover{outline:2px solid #ffe395;outline-offset:-2px}
+#inventory .ctab.on{background:#475091!important;box-shadow:inset 0 -4px #b0aeff}
+#online.screen{overflow-y:auto;touch-action:pan-y;justify-content:flex-start}#online>*{flex-shrink:0}#online>h2{margin-top:auto}#online>.menu{margin-bottom:auto}
+#online #ob-games{--stone:#883544;order:2;width:100%;min-width:0;min-height:46px;font-size:21px;gap:12px}#ob-games b{padding:2px 6px;background:#301b2d;color:#ffdb8e;font-size:16px}#online .ice-help{order:3}
+#beta-room{position:fixed;inset:0;margin:0;padding:0;border:0;width:100%;height:100%;max-width:none;max-height:none;background:#080c14;overflow:hidden}#beta-room iframe{width:100%;height:100%;display:block;border:none}

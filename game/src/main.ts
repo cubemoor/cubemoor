@@ -12,6 +12,7 @@ import { getAccount, accountNick, register as accRegister, login as accLogin, go
 import * as THREE from 'three';
 import './style.css';
 import './frost.css';
+import './pixel.css';
 import {pixelScale} from './runtime131';
 import {initUpdates} from './updates';
 import { B, BLOCKS, faceTile, DIRX, DIRZ, bedDir, bedHead, doorOpen, doorSide, doorTop, isBed, isDoor, isLava, isLeaves, isLiquid, isLog, isSign, isSource, isTorch, isTV, isWater, isMug, seatFacing } from './blocks';
@@ -4472,6 +4473,7 @@ async function openOnlineBeta() {
 }
 function setOnlineBusy(busy:boolean){
   $<HTMLButtonElement>('ob-play').disabled=busy;
+  $<HTMLButtonElement>('ob-games').disabled=busy;
   document.querySelector<HTMLButtonElement>('#online .ice-help')!.disabled=busy;
 }
 async function playOnlineBeta() {
@@ -5761,3 +5763,18 @@ function mountFrost(){
  document.querySelectorAll('#options .otab').forEach(t=>t.setAttribute('aria-pressed',String(t.classList.contains('on'))));
 }
 mountFrost();
+
+// Separate browsing context keeps the beta controls out of the world input handlers.
+$('ob-games').onclick = () => {
+  if (obJoining || document.getElementById('beta-room')) return;
+  const room = document.createElement('dialog'); room.id = 'beta-room';
+  const frame = document.createElement('iframe'); frame.title = 'Игры BETA';
+  frame.src = './signal.html'; room.append(frame); document.body.append(room);
+  const leave = () => { if(room.open) room.close(); };
+  const receive = (ev: MessageEvent) => {
+    if (ev.source === frame.contentWindow && ev.origin === location.origin && ev.data === 'signal:back') leave();
+  };
+  window.addEventListener('message',receive);
+  room.onclose = () => {window.removeEventListener('message', receive); room.remove(); $('ob-games').focus();};
+  room.showModal(); frame.focus();
+};
